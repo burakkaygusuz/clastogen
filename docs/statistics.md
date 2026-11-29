@@ -115,7 +115,7 @@ Scenario 3b uses the same accepted baselines. It replaces the SPRT with an exact
 
 ### Scenario 3c: $T$ tests on one target (Bonferroni split)
 
-Each of $T$ tests has its own 10-run baseline and runs its SPRT against one mutant (`delta = 0.30`, `max_steps = 20`). Cells give the false-kill % of an unchanged mutant (killed by any test; a test with a rejected baseline counts as not killing, so the T=1 column is lower than the accepted-baselines-only rates in the guide, 2.2/5.0/8.6%), without the split ($\alpha = 0.05$) and with it ($\alpha / T$); 10,000 trials, seed 42:
+Each of $T$ tests has its own 10-run baseline and runs its SPRT against one mutant (`delta = 0.30`, `max_steps = 20`). Cells give the false-kill % of an unchanged mutant (killed by any test; a test with a rejected baseline counts as not killing, so the T=1 column is lower than the accepted-baselines-only rates in the guide, 2.2/5.0/8.9%), without the split ($\alpha = 0.05$) and with it ($\alpha / T$); 10,000 trials, seed 42:
 
 | Base P | T=1         | T=12         | T=50         |
 | :----- | :---------- | :----------- | :----------- |
