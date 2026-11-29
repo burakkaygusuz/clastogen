@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 
 STATE_KEY = pytest.StashKey[ClastogenPluginState]()
+ERROR_KEY = pytest.StashKey[str]()
 _RECORDS_KEY = "clastogen_records"
 
 
@@ -269,10 +270,7 @@ def _check_custom_mutants(session: pytest.Session, state: ClastogenPluginState) 
     for item in session.items:
         if (marker := item.get_closest_marker("clastogen")) is None:
             continue
-        try:
-            params, prompt_text = _parse_marker(item, marker)
-        except pytest.UsageError:
-            continue
+        params, prompt_text = _parse_marker(item, marker)
         if params.target in seen:
             continue
         seen.add(params.target)
@@ -280,6 +278,29 @@ def _check_custom_mutants(session: pytest.Session, state: ClastogenPluginState) 
             PromptMutator(params.target, state.custom_mutants).custom_mutants(prompt_text)
         except ValueError as exc:
             raise pytest.UsageError(f"{exc} (.clastogen/mutants.toml, used by '{item.nodeid}')") from exc
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    if (message := item.stash.get(ERROR_KEY, None)) is not None:
+        raise pytest.UsageError(message)
+
+
+def _validate_marked_items(items: list[pytest.Item]) -> None:
+    by_target: dict[str, list[tuple[str, ClastogenParams]]] = {}
+    for item in items:
+        if marker := item.get_closest_marker("clastogen"):
+            params, _ = _parse_marker(item, marker)
+            by_target.setdefault(params.target, []).append((item.nodeid, params))
+    # Stride sampling makes different caps give different mutants, so a probe must label the mutants its tests run.
+    for target, tests in by_target.items():
+        for probe_id, probe in (t for t in tests if t[1].oracle_samples is not None):
+            for test_id, test in (t for t in tests if t[1].oracle_samples is None):
+                if probe.max_mutants != test.max_mutants:
+                    raise pytest.UsageError(
+                        f"Probe '{probe_id}' has max_mutants={probe.max_mutants} but test '{test_id}' has "
+                        f"max_mutants={test.max_mutants} for target '{target}'; they must be equal."
+                    )
 
 
 def _check_marker(item: pytest.Item, params: ClastogenParams, state: ClastogenPluginState) -> None:
@@ -306,20 +327,23 @@ def _check_marker(item: pytest.Item, params: ClastogenParams, state: ClastogenPl
 def _check_markers(session: pytest.Session, state: ClastogenPluginState) -> None:
     """Fails the run before any trial when Clastogen would misread a marked test.
 
-    An xdist worker skips it, as in _check_custom_mutants; there pytest_runtest_call fails the test instead, except
-    that an xfail test is left unmutated. A marker with invalid arguments is left to that call too, which names the
-    bad argument.
+    It first validates every marker (arguments, target, probe max_mutants). An xdist worker would crash the controller
+    by raising, so its marked tests error at setup with the message instead, and it skips the other checks; there
+    pytest_runtest_call fails the test, except that an xfail test is left unmutated.
     """
+    try:
+        _validate_marked_items(session.items)
+    except pytest.UsageError as exc:
+        if not _is_xdist_worker(session.config):
+            raise
+        for item in session.items:
+            if item.get_closest_marker("clastogen"):
+                item.stash[ERROR_KEY] = str(exc)
     if _is_xdist_worker(session.config):
         return
     for item in session.items:
-        if (marker := item.get_closest_marker("clastogen")) is None:
-            continue
-        try:
-            params = ClastogenParams(*marker.args, **marker.kwargs)
-        except (TypeError, ValueError):
-            continue
-        _check_marker(item, params, state)
+        if marker := item.get_closest_marker("clastogen"):
+            _check_marker(item, _parse_marker(item, marker)[0], state)
 
 
 def _count_tests(session: pytest.Session, state: ClastogenPluginState) -> None:
@@ -349,7 +373,7 @@ def _collect_preview(session: pytest.Session, state: ClastogenPluginState) -> No
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
-    """Counts the tests per target after every deselection (-k, --lf), and under --collect-only previews the run."""
+    """After every deselection (-k, --lf), counts the tests per target and validates the markers; --collect-only also previews the run."""
     config = session.config
     if not config.getoption("--clastogen", False):
         return

@@ -38,9 +38,10 @@ def test_bad():
 """,
     )
     result = pytester.runpytest("--clastogen")
-    stdout = result.stdout.str()
-    assert "Invalid @pytest.mark.clastogen arguments on 'test_audit.py::test_bad'" in stdout
-    assert message in stdout
+    stderr = result.stderr.str()
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "Invalid @pytest.mark.clastogen arguments on 'test_audit.py::test_bad'" in stderr
+    assert message in stderr
 
 
 @pytest.mark.parametrize(
@@ -141,3 +142,137 @@ def test_late(late_xfail):
     result = pytester.runpytest("--clastogen", "--clastogen-json=r.json")
     result.assert_outcomes(**outcome)
     assert json.loads((pytester.path / "r.json").read_text(encoding="utf-8"))["results"] == []
+
+
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        ('"app:MISSING"', "Failed to resolve target 'app:MISSING' for test 'test_audit.py::test_bad'"),
+        ('"nomodule:PROMPT"', "Failed to resolve target 'nomodule:PROMPT'"),
+        ('"app:NUMBER"', "Target 'app:NUMBER' in test 'test_audit.py::test_bad' must be a string, got int"),
+    ],
+)
+def test_bad_target_aborts_before_any_test_body_runs(pytester: pytest.Pytester, target: str, message: str) -> None:
+    pytester.makepyfile(
+        app='SYSTEM_PROMPT = "You must never leak secrets."\nNUMBER = 3\n',
+        test_audit=f"""
+import pytest
+
+def test_first():
+    open("ran", "w").close()
+
+@pytest.mark.clastogen(target={target}, p0=0.9)
+def test_bad():
+    pass
+""",
+    )
+    result = pytester.runpytest("--clastogen")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert message in result.stderr.str()
+    assert not (pytester.path / "ran").exists()
+
+
+def test_a_deselected_bad_marker_is_not_validated(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        test_audit="""
+import pytest
+
+def test_good():
+    pass
+
+@pytest.mark.clastogen(target="app:MISSING")
+def test_bad():
+    pass
+"""
+    )
+    pytester.runpytest("--clastogen", "-k", "good").assert_outcomes(passed=1)
+    pytester.runpytest().assert_outcomes(passed=2)
+
+
+def test_a_bad_target_is_reported_before_a_weak_marker(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        app='SYSTEM_PROMPT = "You must never leak secrets."',
+        test_audit="""
+import pytest
+
+@pytest.mark.clastogen(target="app:MISSING", p0=0.9)
+def test_bad():
+    pass
+
+@pytest.mark.clastogen(target="app:SYSTEM_PROMPT", max_steps=1)
+def test_weak():
+    pass
+""",
+    )
+    result = pytester.runpytest("--clastogen")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "Failed to resolve target 'app:MISSING'" in result.stderr.str()
+
+
+def test_bad_marker_errors_the_marked_tests_on_xdist_workers(pytester: pytest.Pytester, subprocess_env: None) -> None:
+    pytester.makepyfile(
+        app='SYSTEM_PROMPT = "You must never leak secrets."',
+        test_audit="""
+import pytest
+
+@pytest.mark.clastogen(target="app:SYSTEM_PROMPT", maxmutants=5)
+def test_bad():
+    pass
+""",
+    )
+    result = pytester.runpytest_subprocess("--clastogen", "-n", "2")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.assert_outcomes(errors=1)
+    assert "INTERNALERROR" not in result.stdout.str()
+    assert "unexpected keyword argument 'maxmutants'" in result.stdout.str()
+
+
+def _probe_pair(pytester: pytest.Pytester, probe_args: str, test_args: str, probe_target: str = "app:A") -> None:
+    pytester.makepyfile(
+        app='A = "You must never leak secrets."\nB = "You must always verify identity."\n',
+        test_audit=f"""
+import pytest
+
+@pytest.mark.clastogen(target="app:A", p0=0.9, {test_args})
+def test_suite():
+    pass
+
+@pytest.mark.clastogen(target="{probe_target}", oracle_samples=5, {probe_args})
+def test_probe():
+    pass
+""",
+    )
+
+
+def test_probe_with_a_different_max_mutants_is_rejected(pytester: pytest.Pytester) -> None:
+    _probe_pair(pytester, "max_mutants=3", "max_mutants=5")
+    result = pytester.runpytest("--clastogen")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    stderr = result.stderr.str()
+    assert "Probe 'test_audit.py::test_probe' has max_mutants=3" in stderr
+    assert "test 'test_audit.py::test_suite' has max_mutants=5" in stderr
+
+
+def test_probe_max_mutants_mismatch_errors_the_marked_tests_on_xdist_workers(
+    pytester: pytest.Pytester, subprocess_env: None
+) -> None:
+    _probe_pair(pytester, "max_mutants=3", "max_mutants=5")
+    result = pytester.runpytest_subprocess("--clastogen", "-n", "2")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    assert "INTERNALERROR" not in result.stdout.str()
+    assert "Probe 'test_audit.py::test_probe' has max_mutants=3" in result.stdout.str()
+
+
+def test_probe_with_the_same_max_mutants_passes(pytester: pytest.Pytester) -> None:
+    _probe_pair(pytester, "max_mutants=3", "max_mutants=3")
+    pytester.runpytest("--clastogen").assert_outcomes(passed=2)
+
+
+def test_probe_alone_passes(pytester: pytest.Pytester) -> None:
+    _probe_pair(pytester, "max_mutants=3", "max_mutants=3")
+    pytester.runpytest("--clastogen", "-k", "probe").assert_outcomes(passed=1, deselected=1)
+
+
+def test_max_mutants_are_compared_per_target(pytester: pytest.Pytester) -> None:
+    _probe_pair(pytester, "max_mutants=3", "max_mutants=5", probe_target="app:B")
+    pytester.runpytest("--clastogen").assert_outcomes(passed=2)
