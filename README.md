@@ -135,7 +135,7 @@ Unmutated sentences (no rule keyword or number, so no rule-level mutant):
     Be professional and concise
 ```
 
-The `Rules` rows show, for each rule, how many of its measured mutants were killed and which test killed them (the lowest test ID among the killers). A mutant is killed if any test kills it. The `Unmutated sentences` are the sentences that rule discovery skips (no obligation word and no digit, outside `<example>` blocks), so no rule-level mutant covers them; a section or example mutant can still remove them.
+The `Rules` rows show, for each rule, how many of its measured mutants were killed and which test killed them (the lowest test ID among the killers). A mutant is killed if any test kills it. The `Unmutated sentences` are the sentences that rule discovery skips (no obligation word and no number, outside `<example>` blocks), so no rule-level mutant covers them; a section or example mutant can still remove them.
 
 The `Calls` line compares this run with a fixed-N test that has the same error rates. Here the mock agent gives clean kills, so the saving is large. [Simulated averages](https://github.com/burakkaygusuz/clastogen/blob/main/docs/statistics.md#savings-against-a-fixed-sample-size) are 48–56%.
 
