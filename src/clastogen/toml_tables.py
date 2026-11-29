@@ -1,7 +1,13 @@
 import tomllib
+import unicodedata
 from pathlib import Path
 
 import pytest
+
+
+def has_control_character(text: str) -> bool:
+    """True for a control character other than tab and line breaks; it would reach the terminal and the reports."""
+    return any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in text)
 
 
 def read_toml_tables(path: Path, key: str, fields: tuple[str, ...]) -> list[dict[str, object]]:
@@ -18,7 +24,7 @@ def read_toml_tables(path: Path, key: str, fields: tuple[str, ...]) -> list[dict
         raise pytest.UsageError(f"Cannot read '{path}': {exc}") from exc
     if unknown := sorted(set(raw_data) - {key}):
         raise pytest.UsageError(
-            f"Unknown top-level key(s) in '{path}': {', '.join(unknown)}; expected [[{key}]] tables."
+            f"Unknown top-level key(s) in '{path}': {', '.join(map(repr, unknown))}; expected [[{key}]] tables."
         )
     items = raw_data.get(key, [])
     if not isinstance(items, list):
@@ -28,6 +34,6 @@ def read_toml_tables(path: Path, key: str, fields: tuple[str, ...]) -> list[dict
             raise pytest.UsageError(f"Entry {entry!r} in '{path}' must be a table with {', '.join(fields)}.")
         if unknown := sorted(set(entry) - set(fields)):
             raise pytest.UsageError(
-                f"Unknown key(s) {', '.join(unknown)} in entry of '{path}': {entry}; allowed: {', '.join(fields)}."
+                f"Unknown key(s) {', '.join(map(repr, unknown))} in entry of '{path}': {entry}; allowed: {', '.join(fields)}."
             )
     return items

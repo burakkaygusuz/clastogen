@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from clastogen.toml_tables import read_toml_tables
+from clastogen.toml_tables import has_control_character, read_toml_tables
 
 SUPPRESSIONS_PATH = Path(".clastogen") / "suppressions.toml"
 
@@ -17,6 +17,11 @@ def load_suppressions(root_path: Path) -> set[str]:
         raw_id = entry.get("mutant_id", "")
         if not isinstance(raw_id, str):
             raise pytest.UsageError(f"Suppression entry in '{candidate}': 'mutant_id' must be a string: {entry}")
+        if has_control_character(raw_id):
+            raise pytest.UsageError(
+                f"Suppression entry in '{candidate}' has a control character in 'mutant_id', "
+                f"which would reach the terminal and the reports: {entry}"
+            )
         m_id = raw_id.strip()
         reason = str(entry.get("reason") or "").strip()
         if not m_id:
