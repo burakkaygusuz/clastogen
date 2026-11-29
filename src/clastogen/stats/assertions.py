@@ -153,11 +153,22 @@ def assert_pass_rate(
     return res
 
 
-def _check_regression_args(sample_count: int, confidence: float) -> None:
+def fisher_min_p_value(n: int) -> float:
+    """The smallest one-sided Fisher p-value two groups of n trials can give: n of n passes against none."""
+    return 1 / math.comb(2 * n, n)
+
+
+def _check_regression_args(sample_count: int, confidence: float, paired: bool) -> None:
     if sample_count < 5:
         raise ValueError(f"sample_count must be >= 5, got {sample_count}")
     if not (0.5 < confidence < 1.0):
         raise ValueError(f"confidence must be in (0.5, 1), got {confidence}")
+    min_p = 0.5**sample_count if paired else fisher_min_p_value(sample_count)
+    if min_p >= 1.0 - confidence:
+        raise ValueError(
+            f"sample_count={sample_count} cannot show a regression at confidence={confidence}: the smallest possible "
+            f"p-value is {min_p:.4g}; raise sample_count or lower confidence"
+        )
 
 
 def compare_pass_counts(
@@ -171,7 +182,7 @@ def compare_pass_counts(
 
     Both counts come from sample_count independent trials; use it when the outcomes are already recorded.
     """
-    _check_regression_args(sample_count, confidence)
+    _check_regression_args(sample_count, confidence, paired=False)
     for name, passes in (("baseline_passes", baseline_passes), ("candidate_passes", candidate_passes)):
         if not 0 <= passes <= sample_count:
             raise ValueError(f"{name} must be between 0 and sample_count ({sample_count}), got {passes}")
@@ -201,7 +212,7 @@ def evaluate_regression(
     pairs; it is only valid when both callables evaluate the same input within a trial (e.g. the same prompt,
     case or seed). Unpaired mode applies a one-sided Fisher exact test to the two pass/fail tables.
     """
-    _check_regression_args(sample_count, confidence)
+    _check_regression_args(sample_count, confidence, paired)
 
     if not paired:
         return compare_pass_counts(

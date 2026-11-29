@@ -7,6 +7,7 @@ from clastogen.exceptions import TrialError, TrialSkipped
 from clastogen.models import (
     BASELINE_RUNS,
     CANARY_RUNS,
+    MIN_BASELINE_P0,
     MIN_BASELINE_RATE,
     BaselineRecord,
     BaselineState,
@@ -26,7 +27,7 @@ from clastogen.mutation.injection import override_prompt, resolve_target
 from clastogen.mutation.mutator import PromptMutator
 from clastogen.stats.assertions import compare_pass_counts, drop_upper_bound
 from clastogen.stats.sprt import SPRT, estimate_p0, fixed_sample_size
-from clastogen.stats.types import SPRTConfig
+from clastogen.stats.types import Decision, SPRTConfig
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,19 @@ def plan_test(
 
 def _baseline_calls(params: ClastogenParams) -> int:
     return BASELINE_RUNS - 1 if params.p0 is None else 0
+
+
+def kill_possible(params: ClastogenParams, tests: int) -> bool:
+    """True when max_steps failed trials make the SPRT kill in the worst case: the given p0, or the lowest p0 of an
+    accepted baseline (kill evidence per failure rises with p0), with alpha split over the tests of the target as
+    run_mutation does."""
+    p0 = params.p0 if params.p0 is not None else MIN_BASELINE_P0
+    sprt = SPRT(
+        SPRTConfig.from_absolute_drop(
+            p0=p0, delta=params.delta, alpha=params.alpha / tests, beta=params.beta, max_steps=params.max_steps
+        )
+    )
+    return sprt.run_evaluator(lambda: False).decision is Decision.KILLED
 
 
 def _canary_passes(trial: Callable[[], bool], target: str) -> bool:

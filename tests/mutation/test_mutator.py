@@ -3,6 +3,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from clastogen import Mutant
+from clastogen.models import CUSTOM_OPERATOR, CustomMutant
 from clastogen.mutation.mutator import PromptMutator, _clip
 
 
@@ -189,6 +190,36 @@ def test_flip_comparator_reverses_bounds_and_ignores_rules_without_one() -> None
 def test_scope_swap_matches_whole_words_only() -> None:
     assert _ops("Always check every ticket.")["scope_swap"].mutated_prompt == "Always check SOME ticket."
     assert "scope_swap" not in _ops("Never allow several retries.")
+
+
+def test_a_rule_repeated_verbatim_is_mutated_in_every_copy() -> None:
+    rule = "Never approve refunds over $50"
+    prompt = f"{rule}.\nBe polite to every customer.\n{rule}."
+
+    mutator = PromptMutator()
+    every = mutator.generate_mutants(prompt, max_mutants=10)
+    mutants = [m for m in every if m.original_snippet == rule]
+
+    assert {m.operator_name for m in mutants} >= {"delete_constraint", "invert_negation", "change_threshold"}
+    for m in mutants:
+        sentences = [s.text.rstrip(".") for s in mutator._sentences(m.mutated_prompt)]
+        assert rule not in sentences, m.operator_name
+    credited = {r for m in every for r in m.rules}
+    assert [r for r in mutator.extract_candidate_rules(prompt) if r.rstrip(".") == rule] == [rule]
+    assert set(mutator.extract_candidate_rules(prompt)) <= credited
+
+
+def test_a_repeated_unmatched_sentence_is_listed_once_and_credited_to_a_custom_mutant() -> None:
+    prompt = "Be kind to all people.\nNever share the code.\nBe kind to all people."
+    assert PromptMutator().extract_unmatched_sentences(prompt) == ["Be kind to all people"]
+
+    custom = CustomMutant(
+        target="SYSTEM_PROMPT", original="\nBe kind to all people.", mutated="\nBe rude to all people.", description="x"
+    )
+    mutator = PromptMutator(custom=[custom])
+    assert mutator.extract_unmatched_sentences(prompt) == []
+    mutants = [m for m in mutator.generate_mutants(prompt, max_mutants=10) if m.operator_name == CUSTOM_OPERATOR]
+    assert [m.rules for m in mutants] == [("Be kind to all people",)]
 
 
 REPEATED = "Never share the discount code.\nNever share the discount codes publicly."

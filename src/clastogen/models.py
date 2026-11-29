@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, TypedDict, get_args
 
+from clastogen.stats.assertions import fisher_min_p_value
 from clastogen.stats.types import check_error_rates, check_int, check_unit
 
 
@@ -309,6 +310,10 @@ class ClastogenParams:
             check_unit("p0", self.p0)
         if self.oracle_samples is not None and self.alpha >= 0.5:
             raise ValueError(f"alpha must be < 0.5 for a probe, got {self.alpha}")
+        if self.oracle_samples is not None and fisher_min_p_value(self.oracle_samples) >= self.alpha:
+            raise ValueError(
+                f"oracle_samples={self.oracle_samples} is too few for alpha={self.alpha}: no drop can be significant"
+            )
         if self.p0 is not None and self.delta >= self.p0:
             raise ValueError(f"delta must be < p0, got delta={self.delta}, p0={self.p0}")
         if self.p0 is None and self.oracle_samples is None and self.delta >= MIN_BASELINE_P0:
