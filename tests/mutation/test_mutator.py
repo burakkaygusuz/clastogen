@@ -4,7 +4,7 @@ from hypothesis import strategies as st
 
 from clastogen import Mutant
 from clastogen.models import CUSTOM_OPERATOR, CustomMutant
-from clastogen.mutation.mutator import PromptMutator, _clip
+from clastogen.mutation.mutator import PromptMutator, _clip, _first_number
 
 
 def _ops(rule: str) -> dict[str, Mutant]:
@@ -347,3 +347,97 @@ def test_the_typographic_apostrophe_is_inverted_and_weakening_keeps_it() -> None
 )
 def test_role_sentence_is_a_rule_only_when_a_strong_rule_follows_its_first_clause(sentence: str, is_rule: bool) -> None:
     assert bool(PromptMutator().extract_candidate_rules(sentence)) is is_rule
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The assistant runs on GPT-4 for everyone.",
+        "This text was written in 2024 for readers.",
+        "Release v1.2.3 is out now.",
+        "Our refund policy was updated on 2024-03-15.",
+    ],
+)
+def test_names_years_and_versions_are_not_rules(sentence: str) -> None:
+    assert PromptMutator().extract_candidate_rules(sentence) == []
+    assert PromptMutator().extract_unmatched_sentences(sentence) == [sentence]
+
+
+@pytest.mark.parametrize(
+    "sentence", ["Refund at most 5 items", "Orders of $2000 need approval from staff", "Raise the limit by 2024%"]
+)
+def test_real_numbers_stay_rules(sentence: str) -> None:
+    assert PromptMutator().extract_candidate_rules(sentence) == [sentence]
+
+
+def test_the_threshold_skips_a_name_or_year_before_the_limit() -> None:
+    (m,) = PromptMutator().generate_mutants("In 2024 GPT-4 agents never approve more than 50 refunds.", 5)[:1]
+    assert m.operator_name == "change_threshold"
+    assert "more than 500 refunds" in m.mutated_prompt
+    assert "GPT-4" in m.mutated_prompt
+    assert "2024" in m.mutated_prompt
+
+
+@pytest.mark.parametrize(
+    ("sentence", "number"),
+    [
+        ("Keep answers under 2000 characters", "2000"),
+        ("Do not exceed 2048 tokens", "2048"),
+        ("Pay up to 2000 USD", "2000"),
+        ("Pay up to $ 2000", "2000"),
+        ("Respond in 2000 words", "2000"),
+        ("GPT-4o and GPT-4.1 answer at most 5 items", "5"),
+        ("Show the top-5 items, at most 7 lines", "5"),
+        ("Keep sessions under-18 minutes", "18"),
+        ("Answer in max-5 bullets.", "5"),
+        ("Since 2023 customers can return items within 30 days.", "30"),
+        ("From 2022 tickets older than 7 days are closed.", "7"),
+        ("In 2024 users asked for 3 refunds.", "3"),
+        ("Allow up-to-5 retries per user.", "5"),
+        ("Since 2023, refunds over $50 need manager approval.", "50"),
+    ],
+)
+def test_numbers_that_limit_something_are_read(sentence: str, number: str) -> None:
+    assert (m := _first_number(sentence)) is not None
+    assert m.group() == number
+    assert PromptMutator().extract_candidate_rules(sentence) == [sentence]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The cutoff is 2024-05-01 for data.",
+        "Facts since May 2024 are known.",
+        "Models like GPT-4o and GPT-4.1 exist.",
+        "Use 1.2.3 now.",
+        "Use v1.2.3 now.",
+        "Host 192.168.1.1 now.",
+        "Data from 2024/05 here.",
+    ],
+)
+def test_dates_names_and_versions_are_not_numbers(sentence: str) -> None:
+    assert _first_number(sentence) is None
+    assert PromptMutator().extract_candidate_rules(sentence) == []
+
+
+@pytest.mark.parametrize("sentence", ["Reply in 24h please.", "Files up to 10MB are fine.", "Pick the 2nd option now."])
+def test_numbers_with_a_unit_suffix_are_rules(sentence: str) -> None:
+    assert PromptMutator().extract_candidate_rules(sentence) == [sentence]
+
+
+@pytest.mark.parametrize("sentence", ["Pay by 2000 USD", "Stop after 2000 requests", "Range 2000-3000 characters"])
+def test_year_like_numbers_before_units_are_numbers(sentence: str) -> None:
+    assert _first_number(sentence) is not None
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    ["In 2024 European rules changed.", "In 2024 linear models got popular.", "In 2024 charges went up."],
+)
+def test_a_unit_prefix_of_another_word_is_not_a_unit(sentence: str) -> None:
+    assert _first_number(sentence) is None
+
+
+def test_number_reading_is_linear() -> None:
+    assert _first_number("in 2024 " * 20000) is None
+    assert _first_number("1" + ".000" * 50000) is not None

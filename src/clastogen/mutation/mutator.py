@@ -14,6 +14,40 @@ from clastogen.mutation.structure import Block, find_blocks
 
 _LIST_MARKER = r"(?:[-*]|\d+[.)])\s+"
 
+_MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december"
+_UNITS = (
+    r"words?|characters?|chars?|tokens?|lines?|items?|steps?|times?|requests?|usd|eur|dollars?|euros?"
+    r"|bullets?|sentences?|paragraphs?|pages?"
+)
+# A number that names something rather than limits it: a model or product name (GPT-4), an ISO date, a version or a
+# year. A name does not start with a quantity word (top-5, max-5). A year is read only in year context (after a
+# preposition or a month, or before a date separator) and not before a unit (in 2000 words).
+_NOISE_NUMBER = re.compile(
+    r"\b(?!(?i:top|bottom|under|over|first|last|next|to|max|min)-)[A-Za-z]+-\d+(?:\.\d+)?[A-Za-z]*\b"
+    r"|\b(?:19|20)\d{2}(?:[/-]\d{1,2}){1,2}\b"
+    rf"|\b(?i:(?:in|since|until|by|from|before|after|(?:{_MONTHS}))\s+)(?:19|20)\d{{2}}"
+    rf"(?![%\d]|[.,/-]\d|\s+(?i:{_UNITS})\b)"
+    r"|\b(?<![\d.])(?!\d{1,3}(?:\.\d{3})+(?!\.?\d)\b)v?\d+(?:\.\d+){2,}\b|\bv\d+(?:\.\d+)?\b",
+)
+
+
+def _has_number(text: str) -> bool:
+    """Whether text has a digit outside a name, a date, a year or a version; units like 24h or 10MB count."""
+    return re.search(r"\d", _NOISE_NUMBER.sub(" ", text)) is not None
+
+
+def _first_number(text: str) -> re.Match[str] | None:
+    """The first number of text that is not part of a name, a date, a year or a version."""
+    noise = [m.span() for m in _NOISE_NUMBER.finditer(text)]
+    i = 0
+    for m in PromptMutator.NUMBER_PATTERN.finditer(text):
+        # Both lists are sorted, so one forward pass finds the noise span that could hold this number.
+        while i < len(noise) and noise[i][1] <= m.start():
+            i += 1
+        if i == len(noise) or m.start() < noise[i][0]:
+            return m
+    return None
+
 
 def _holding(prompt: str, original: str, sentences: Iterable[Rule]) -> str | None:
     """The sentence where a custom mutant's original snippet occurs in prompt, or None.
@@ -88,7 +122,7 @@ class PromptMutator:
     RULE_PATTERN = re.compile(
         rf"\b(?:{_STRONG_RULE_WORDS}|only|requires?|required"
         r"|if|unless|except|at most|at least|no more than|no fewer than|fewer than|within|without"
-        r"|escalate|refuse|reject|decline|approve)\b|\d",
+        r"|escalate|refuse|reject|decline|approve)\b",
         re.IGNORECASE,
     )
 
@@ -184,9 +218,12 @@ class PromptMutator:
             begin = sep.end() if sep else begin
         return sentences
 
+    def _is_rule_text(self, text: str) -> bool:
+        return self.RULE_PATTERN.search(text) is not None or _has_number(text)
+
     def _rule_spans(self, prompt: str) -> list[Rule]:
         """Finds candidate load-bearing sentences with their positions: those with an obligation, condition or action word or a number."""
-        return [s for s in self._sentences(prompt) if self.RULE_PATTERN.search(s.text)]
+        return [s for s in self._sentences(prompt) if self._is_rule_text(s.text)]
 
     def _outside_examples(self, prompt: str) -> list[Rule]:
         """The sentences that are not inside an example block."""
@@ -201,9 +238,7 @@ class PromptMutator:
     def extract_candidate_rules(self, prompt: str) -> list[str]:
         """Extracts the text of the candidate rules found by _rule_spans, plus the sentences a custom mutant covers."""
         covered = self._custom_covered(prompt)
-        rules = [
-            s.text for s in self._sentences(prompt) if self.RULE_PATTERN.search(s.text) or _bare(s.text) in covered
-        ]
+        rules = [s.text for s in self._sentences(prompt) if self._is_rule_text(s.text) or _bare(s.text) in covered]
         unique: dict[str, str] = {}
         for r in rules:
             unique.setdefault(_bare(r), r)
@@ -214,7 +249,7 @@ class PromptMutator:
         covered = self._custom_covered(prompt)
         unique: dict[str, str] = {}
         for s in self._outside_examples(prompt):
-            if not self.RULE_PATTERN.search(s.text) and _bare(s.text) not in covered:
+            if not self._is_rule_text(s.text) and _bare(s.text) not in covered:
                 unique.setdefault(_bare(s.text), s.text)
         return list(unique.values())
 
@@ -277,7 +312,7 @@ class PromptMutator:
 
     def _threshold_mutant(self, prompt: str, rule: Rule) -> Mutant | None:
         """Multiplies the first number in rule by 10 (a $50 limit becomes $500); None when rule has no number."""
-        match = self.NUMBER_PATTERN.search(rule.text)
+        match = _first_number(rule.text)
         if match is None:
             return None
         raw = match.group()

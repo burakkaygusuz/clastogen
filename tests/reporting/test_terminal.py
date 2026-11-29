@@ -104,7 +104,7 @@ def test_terminal_snapshot_of_per_rule_evidence_caps_rows_and_sentences() -> Non
         *(f"    untested: no measured mutant  never {i}" for i in range(10)),
         "    … and 2 more (-v shows all)",
         "    Untested: raise max_mutants, fix errors or add tests.",
-        "Unmutated sentences (no rule keyword or digit, so no rule-level mutant):",
+        "Unmutated sentences (no rule keyword or number, so no rule-level mutant):",
         *(f"    Sentence {i:02}." for i in range(10)),
         "    … and 2 more (-v shows all)",
     ]

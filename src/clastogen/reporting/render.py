@@ -327,7 +327,7 @@ def render_markdown(
         lines += ["", f"Rules ({MERGE_NOTE})", "", "| Rule | Evidence |", "| --- | --- |"]
         lines += [f"| {_code(r.rule)} | {_code(rule_line(r))} |" for r in weakest_first(summary.rules)]
     if summary.unmutated:
-        lines += ["", "Unmutated sentences (no rule keyword or digit, so no rule-level mutant):", ""]
+        lines += ["", "Unmutated sentences (no rule keyword or number, so no rule-level mutant):", ""]
         lines += [f"- {_code(sentence)}" for _, sentence in summary.unmutated]
     if flaky := [b.test_id.split("::")[-1] for b in baselines if b.state is BaselineState.UNSTABLE]:
         lines += ["", f"Flaky tests (not mutated): {', '.join(map(_code, flaky))}"]
