@@ -70,6 +70,7 @@ def soft_failed(config: pytest.Config, clear: bool = False) -> bool:
 
 
 _RESET_FAILED = "fixture reset failed"
+BODY_ERROR = "unexpected execution error"
 
 
 def run_trial(item: pytest.Item) -> bool:
@@ -77,7 +78,7 @@ def run_trial(item: pytest.Item) -> bool:
     stage = _RESET_FAILED
     try:
         _reset_function_fixtures(item)
-        stage = "unexpected execution error"
+        stage = BODY_ERROR
         item.runtest()
         return not soft_failed(item.config)
     except pytest.exit.Exception:

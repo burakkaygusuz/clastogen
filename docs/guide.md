@@ -6,7 +6,7 @@
   - `KILLED`: a test failed with the mutant.
   - `SURVIVED`: the tests continued to pass with the mutant.
   - `INCONCLUSIVE`: the SPRT got to `max_steps` before a decision.
-  - `ERROR`: the evaluation itself failed, or the canary failed (see Canary). The JSON `error` field gives the cause. One exception in any trial stops the SPRT for that mutant, so configure retries in your LLM client for transient API errors.
+  - `ERROR`: the evaluation itself failed, or the canary failed (see Canary). The JSON `error` field gives the cause. One exception in any trial stops the SPRT for that mutant, so configure retries in your LLM client for transient API errors. An exception in the test body that is not an assertion, for example `KeyError` from `json.loads(reply)["x"]`, is also `ERROR`, not a kill: Clastogen cannot tell a malformed reply from a broken call. If a malformed reply must count as a failed run, catch the exception and call `pytest.fail(...)`.
   - `SKIPPED`: the test called `pytest.skip` during a trial, or its baseline was flaky (`baseline: unstable`).
   - `UNMEASURED`: `--clastogen-max-calls` had no budget left for this mutant. See [Trial budget](#trial-budget).
   - `SUPPRESSED`: you suppressed the mutant. See [Suppress mutants](#suppress-mutants).

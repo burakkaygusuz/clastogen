@@ -332,3 +332,50 @@ def test_tiny_delta():
     check.equal(data["counts"]["INCONCLUSIVE"], 2)
     check.equal((data["calls"], data["fixed_calls"]), (60, 4000))
     check.is_in("Calls: 60 (", result.stdout.str())
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "assert {ORIGINAL: 1}[agent.PROMPT]",
+        "seen.append(1)\n    assert len(seen) == 1 or {}['x']",
+    ],
+    ids=["mutant", "baseline"],
+)
+def test_an_exception_in_the_test_body_is_an_error_with_a_hint_to_use_pytest_fail(
+    pytester: pytest.Pytester, body: str
+) -> None:
+    pytester.makepyfile(
+        agent=AGENT,
+        test_crash=f"""
+import pytest, agent
+
+ORIGINAL = agent.PROMPT
+seen = []
+
+@pytest.mark.clastogen(target="agent:PROMPT", max_mutants=2)
+def test_crashes():
+    {body}
+""",
+    )
+    stdout = pytester.runpytest("--clastogen").stdout.str()
+
+    check.is_in("error(s) from an exception in the test body. If the exception means a bad reply", stdout)
+    check.is_in("catch it and call pytest.fail", stdout)
+
+
+def test_no_body_exception_hint_for_a_canary_error(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        agent=AGENT,
+        test_canary="""
+import pytest, agent
+
+@pytest.mark.clastogen(target="agent:PROMPT", max_mutants=2)
+def test_passes_on_an_empty_prompt():
+    assert agent.ask() is not None
+""",
+    )
+    stdout = pytester.runpytest("--clastogen").stdout.str()
+
+    check.is_in("canary:", stdout)
+    check.is_not_in("exception in the test body", stdout)

@@ -31,6 +31,7 @@ from clastogen.reporting.scoring import (
     survivor_tests,
     weakest_first,
 )
+from clastogen.trial import BODY_ERROR
 
 _SHOWN = 10
 
@@ -192,6 +193,15 @@ def _write_summary(
         )
         terminalreporter.write_line(
             f"{inconclusive} inconclusive: no decision after max_steps runs.{hint} Increase max_steps or delta.",
+            yellow=True,
+        )
+
+    # `in`, not `==`: a baseline crash is prefixed ("baseline: ...") and also comes from the test body.
+    body_errors = sum(r.status == MutantStatus.ERROR and BODY_ERROR in (r.error or "") for r in summary.results)
+    if body_errors:
+        terminalreporter.write_line(
+            f"{body_errors} error(s) from an exception in the test body. If the exception means a bad reply, "
+            "catch it and call pytest.fail so the run counts as failed.",
             yellow=True,
         )
 
