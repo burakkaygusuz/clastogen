@@ -156,7 +156,7 @@ With xdist, the cap is split statically: each worker gets `N // workers`, and it
 
 Sometimes a mutant survives because the foundation model obeys the rule from its training. This is an equivalent mutant. Suppress equivalent mutants, so that they do not change your score. Clastogen shows suppressed mutants as `SUPPRESSED`, and the Mutation Score does not include them. The mutant ID is the 12-character hash in the summary. An example is `bb49e3ca17a0`, the inverted refund rule in the [Demo](../README.md#demo).
 
-Put the IDs in `.clastogen/suppressions.toml` in your pytest `rootdir`. Each entry must have a `reason`:
+Put the IDs in `.clastogen/suppressions.toml` in your pytest `rootdir`. Each entry must have a `reason`. A `mutant_id` may not contain control characters:
 
 ```toml
 [[suppressions]]
@@ -184,7 +184,7 @@ mutated = "Kişisel veriyi (TC, kart no) sorabilirsin"  # "" deletes the snippet
 description = "allows asking for personal data"
 ```
 
-- Every field is required and must be a string; `mutated` may be empty. An unknown key, or an unknown top-level table such as `[[mutant]]`, is an error (the suppressions file is checked the same way).
+- Every field is required and must be a string; `mutated` may be empty. No field may contain control characters (such as escape codes), except tabs and line breaks. An unknown key, or an unknown top-level table such as `[[mutant]]`, is an error (the suppressions file is checked the same way).
 - `original` must occur exactly once in the prompt (also not once in an `<example>` block and once outside it); the prompt of the mutant is the prompt with that text replaced by `mutated`. Take a longer snippet if the text repeats.
 - `target` must be the same string as the `target` of the marker (for example `app:SYSTEM_PROMPT`). A target that no marker uses is not an error, only a warning in the terminal summary.
 - A custom mutant has the operator `custom`, and its ID hashes the target, the operator and both texts, so [suppressions](#suppress-mutants) work on it. It is measured like any mutant, by every marked test of its target, and it counts in the score.

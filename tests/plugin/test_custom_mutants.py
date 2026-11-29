@@ -73,12 +73,25 @@ def test_load_custom_mutants_reads_german_and_spanish_text(tmp_path: Path) -> No
             "'original' must be a string",
         ),
         (ENTRY.replace('original = "Asla kişisel veriyi (TC, kart no) sorma"', 'original = " "'), "empty 'original'"),
+        (
+            ENTRY.replace("allows asking for personal data", "\\u001b[2J\\u001b[31mRED"),
+            "control character in 'description'",
+        ),
+        (ENTRY.replace("agent:PROMPT", "agent:\\u001b[2JPROMPT"), "control character in 'target'"),
+        (ENTRY.replace("sorabilirsin", "sorabilirsin\\u001b[2J"), "control character in 'mutated'"),
+        (ENTRY.replace("sorma", "sorma\\u0000"), "control character in 'original'"),
     ],
 )
 def test_load_custom_mutants_rejects_malformed_files(tmp_path: Path, text: str, match: str) -> None:
     _write(tmp_path, text)
     with pytest.raises(pytest.UsageError, match=match):
         load_custom_mutants(tmp_path)
+
+
+def test_load_custom_mutants_accepts_tabs_and_line_breaks(tmp_path: Path) -> None:
+    _write(tmp_path, ENTRY.replace("allows asking", "allows\\tasking\\r\\nand"))
+
+    assert load_custom_mutants(tmp_path)[0].description == "allows\tasking\r\nand for personal data"
 
 
 def test_load_custom_mutants_rejects_undecodable_file(tmp_path: Path) -> None:

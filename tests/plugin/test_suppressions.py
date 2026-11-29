@@ -44,6 +44,8 @@ def test_load_suppressions_toml_format(tmp_path: Path) -> None:
         ("[[suppressions]]\nreason = 'x'\n", "missing 'mutant_id'"),
         ("[[suppressions]]\nmutant_id = 123\nreason = 'x'\n", "'mutant_id' must be a string"),
         ("[[suppressions]]\nmutant_id = 'abcdefabcdef'\n", "non-empty 'reason'"),
+        ('[[suppressions]]\nmutant_id = "abc\\u001b[2J"\nreason = "x"\n', "control character in 'mutant_id'"),
+        ('"\\u001b[2J" = 1\n', r"Unknown top-level key.*\\x1b\[2J"),
         ("[[suppressions]\n", "Cannot read"),
         ("[[suppression]]\nmutant_id = 'abcdefabcdef'\nreason = 'x'\n", "Unknown top-level key.*suppression"),
         ("[[suppressions]]\nmutant_id = 'abcdefabcdef'\nreason = 'x'\nreasn = 'y'\n", "Unknown key.*reasn"),
