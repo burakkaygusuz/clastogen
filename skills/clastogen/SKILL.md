@@ -84,7 +84,7 @@ Other statuses:
 
 ## Untested constraints
 
-`constraint_coverage` counts the rules that at least one mutant killed. `constraint_coverage.rules` has a row for each rule with `killed` of `mutants` and `killed_by` (the lowest test ID among the tests that killed one; a mutant is killed if any test kills it, so the name depends on which tests ran the mutant, not on scheduling luck alone). A rule with `status` `untested` has no mutant that the run measured. `unmutated_sentences` lists the prompt sentences that rule discovery skipped (no obligation word, no digit; sections and example blocks still get their own mutants); tell the user if one of them looks like a rule. Common causes:
+`constraint_coverage` counts the rules that at least one mutant killed. `constraint_coverage.rules` has a row for each rule with `killed` of `mutants` and `killed_by` (the lowest test ID among the tests that killed one; a mutant is killed if any test kills it, so the name depends on which tests ran the mutant, not on scheduling luck alone). A rule with `status` `untested` has no mutant that the run measured. `unmutated_sentences` lists the prompt sentences that rule discovery skipped (no obligation word, no number; sections and example blocks still get their own mutants); tell the user if one of them looks like a rule. Common causes:
 
 - The prompt has more rules than `max_mutants` (default 5). Clastogen makes a mutant for evenly spaced rules only. Increase `max_mutants` on the marker to the number of rules. Each extra mutant costs up to `max_steps` runs. Ask the user first.
 - The run for the mutant ended with `ERROR` or `SKIPPED`, or you suppressed the mutant (`SUPPRESSED`).
@@ -118,7 +118,7 @@ A survivor can be harmless: the model can keep its behavior without the rule. A 
 
 ## Write custom mutants
 
-Rule discovery finds only English keyword and digit sentences. The JSON report lists the rest in `unmutated_sentences` (and the rules with `status` `untested`). Do these steps to cover them. Write the mutants yourself; Clastogen calls no LLM.
+Rule discovery finds only English keyword and number sentences. The JSON report lists the rest in `unmutated_sentences` (and the rules with `status` `untested`). Do these steps to cover them. Write the mutants yourself; Clastogen calls no LLM.
 
 1. Read the prompt text of the target, and the `unmutated_sentences` for that target.
 2. For each sentence that states a rule (skip greetings and style notes the user does not care about), write one entry in `.clastogen/mutants.toml` in the pytest rootdir. The mutant must change the meaning of the rule, not only the words. Delete the rule, reverse it, or weaken it so that the agent now may break it. A prompt in another language needs the same: write `original` and `mutated` in the language of the prompt.
