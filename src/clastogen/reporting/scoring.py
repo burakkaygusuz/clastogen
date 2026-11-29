@@ -11,6 +11,7 @@ from clastogen.models import (
     RuleCoverage,
 )
 from clastogen.stats.assertions import compute_wilson_interval
+from clastogen.stats.sprt import MAX_FIXED_N
 
 _PRECEDENCE = (
     MutantStatus.KILLED,
@@ -58,9 +59,10 @@ def summarize(
     merged: dict[str, MutantExecution] = {}
     calls = fixed_calls = 0
     for r in results:
-        if r.sample_count is not None and r.fixed_n is not None:
+        if r.sample_count is not None:
             calls += r.sample_count
-            fixed_calls += r.fixed_n
+            # No fixed N up to MAX_FIXED_N exists, so MAX_FIXED_N is a lower bound and the saving is never overstated.
+            fixed_calls += MAX_FIXED_N if r.fixed_n is None else r.fixed_n
         current = merged.get(r.mutant_id)
         if current is None or (_RANK[r.status], r.test_id) < (_RANK[current.status], current.test_id):
             merged[r.mutant_id] = r
