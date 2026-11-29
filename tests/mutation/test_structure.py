@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import time
 
+from clastogen import Mutant
 from clastogen.mutation.mutator import PromptMutator
 from clastogen.mutation.structure import find_blocks
 
@@ -122,3 +123,33 @@ def test_nested_same_name_example_tags_scale_linearly() -> None:
     start = time.perf_counter()
     find_blocks("<example>" * k + "</example>" * k)
     assert time.perf_counter() - start < 1
+
+
+def test_deleting_a_repeated_block_removes_every_copy_and_keeps_the_id() -> None:
+    example = "<example>\nNever share the code word.\n</example>"
+    filler = "Be kind to users and greet them warmly. Stay polite at all times. Keep answers short and clear."
+    single = f"{filler}\n\n{example}\n\nAlways greet the user warmly."
+    twice = f"{filler}\n\n{example}\n\nAlways greet the user warmly.\n\n{example}\n\nStay polite."
+
+    def delete_section(prompt: str) -> Mutant:
+        (m,) = [m for m in PromptMutator().generate_mutants(prompt, 20) if m.operator_name == "delete_section"]
+        return m
+
+    def delete(prompt: str) -> Mutant:
+        (m,) = [m for m in PromptMutator().generate_mutants(prompt, 20) if m.operator_name == "delete_example"]
+        return m
+
+    got = delete(twice)
+    assert "Never share the code word" not in got.mutated_prompt
+    assert got.id == delete(single).id
+
+    section = "# Policy\nNever share the code word."
+    last = f"{filler}\n\n{section}\n\n# Tone\nBe kind and warm to everyone.\n\n{section}"
+    assert "Never share the code word" not in delete_section(last).mutated_prompt
+
+
+def test_identical_sections_that_are_over_half_the_prompt_together_are_not_mutated() -> None:
+    section = "# Policy\nNever share account data with anyone else."
+    prompt = f"{section}\n\n# Tone\nBe kind.\n{section}"
+    assert len(section) * 2 <= len(prompt) < len(section) * 4
+    assert "delete_section" not in {m.operator_name for m in PromptMutator().generate_mutants(prompt, 20)}
