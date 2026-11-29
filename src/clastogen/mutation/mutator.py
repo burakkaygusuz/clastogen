@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from decimal import Decimal, localcontext
 from functools import partial
 from itertools import zip_longest
@@ -14,13 +15,23 @@ from clastogen.mutation.structure import Block, find_blocks
 _LIST_MARKER = r"(?:[-*]|\d+[.)])\s+"
 
 
-def snippet_covers(original: str, sentence: str) -> bool:
-    """True when a custom mutant's original snippet, minus surrounding whitespace and trailing .!?;:, sits inside the sentence.
+def _holding(prompt: str, original: str, sentences: Iterable[Rule]) -> str | None:
+    """The sentence where a custom mutant's original snippet occurs in prompt, or None.
 
     Sentences are stored without their trailing punctuation, so an original copied with its period must still match.
+    The position decides, so a sentence that only repeats the snippet's words elsewhere is not held.
     """
+    found = prompt.find(original)
     core = original.strip().rstrip(".!?;:").rstrip()
-    return bool(core) and core in sentence
+    if found < 0 or not core:
+        return None
+    start = found + len(original) - len(original.lstrip())
+    return next((s.text for s in sentences if s.start <= start and start + len(core) <= s.end), None)
+
+
+def _bare(text: str) -> str:
+    """A sentence without its end punctuation, which only the last sentence of a prompt keeps, so its copies compare equal."""
+    return text.rstrip(".?!")
 
 
 class Rule(NamedTuple):
@@ -161,26 +172,29 @@ class PromptMutator:
         return [s for s in self._sentences(prompt) if not any(b.start <= s.start < b.end for b in examples)]
 
     def _custom_covered(self, prompt: str) -> set[str]:
-        """The sentences outside example blocks that a custom mutant's original snippet equals or sits inside."""
-        return {
-            s.text
-            for s in self._outside_examples(prompt)
-            if any(snippet_covers(c.original, s.text) for c in self.custom)
-        }
+        """The bare texts of the sentences outside example blocks that a custom mutant's original snippet sits in."""
+        outside = self._outside_examples(prompt)
+        return {_bare(text) for c in self.custom if (text := _holding(prompt, c.original, outside)) is not None}
 
     def extract_candidate_rules(self, prompt: str) -> list[str]:
         """Extracts the text of the candidate rules found by _rule_spans, plus the sentences a custom mutant covers."""
         covered = self._custom_covered(prompt)
-        return [s.text for s in self._sentences(prompt) if self.RULE_PATTERN.search(s.text) or s.text in covered]
+        rules = [
+            s.text for s in self._sentences(prompt) if self.RULE_PATTERN.search(s.text) or _bare(s.text) in covered
+        ]
+        unique: dict[str, str] = {}
+        for r in rules:
+            unique.setdefault(_bare(r), r)
+        return list(unique.values())
 
     def extract_unmatched_sentences(self, prompt: str) -> list[str]:
         """Extracts the sentences that rule discovery skips, so no rule-level operator makes a mutant for them; example blocks are left out."""
         covered = self._custom_covered(prompt)
-        return [
-            s.text
-            for s in self._outside_examples(prompt)
-            if not self.RULE_PATTERN.search(s.text) and s.text not in covered
-        ]
+        unique: dict[str, str] = {}
+        for s in self._outside_examples(prompt):
+            if not self.RULE_PATTERN.search(s.text) and _bare(s.text) not in covered:
+                unique.setdefault(_bare(s.text), s.text)
+        return list(unique.values())
 
     def _delete_mutant(self, prompt: str, rule: Rule) -> Mutant | None:
         """Removes rule with its bullet and trailing punctuation; None when the prompt is unchanged."""
@@ -327,26 +341,34 @@ class PromptMutator:
                     f"Two different mutants of one prompt share mutant ID {m.id}: '{other.operator_name}' and '{m.operator_name}'"
                 )
         candidates = self.extract_candidate_rules(prompt)
-        return [dataclasses.replace(m, rules=self._credited(m, candidates)) for m in unique.values()]
+        return [dataclasses.replace(m, rules=self._credited(m, candidates, prompt)) for m in unique.values()]
 
-    def _credited(self, mutant: Mutant, candidates: Sequence[str]) -> tuple[str, ...]:
-        """The candidate rules a mutant credits: its own original, and for a custom mutant every sentence its original sits in."""
-        return tuple(
-            dict.fromkeys(
-                r
-                for r in candidates
-                if mutant.original_snippet == r
-                or (mutant.operator_name == CUSTOM_OPERATOR and snippet_covers(mutant.original_snippet, r))
-            )
-        )
+    def _credited(self, mutant: Mutant, candidates: Sequence[str], prompt: str) -> tuple[str, ...]:
+        """The candidate rule a mutant credits: its original, or for a custom mutant the sentence its original sits in."""
+        custom = mutant.operator_name == CUSTOM_OPERATOR
+        held = _holding(prompt, mutant.original_snippet, self._sentences(prompt)) if custom else mutant.original_snippet
+        return tuple(r for r in candidates if held is not None and _bare(r) == _bare(held))
+
+    def _every_copy(self, op: Operator, prompt: str, rule: Rule, copies: int) -> Mutant | None:
+        """Applies op to rule, then to each later sentence with the same text, so no copy keeps the rule intact."""
+        if (mutant := op(prompt, rule)) is None:
+            return None
+        for _ in range(copies - 1):
+            same = next((s for s in self._sentences(mutant.mutated_prompt) if _bare(s.text) == _bare(rule.text)), None)
+            if same is None or (again := op(mutant.mutated_prompt, same)) is None:
+                break
+            mutant = dataclasses.replace(mutant, mutated_prompt=again.mutated_prompt)
+        return mutant
 
     def _builtin_mutants(self, prompt: str, max_mutants: int) -> Sequence[Mutant]:
         """Generates a bounded sequence of mutants (deletions, negation inversions, modal weakenings, threshold changes, dropped exceptions, flipped comparators, narrowed scopes, deleted sections and examples)."""
 
+        spans = self._rule_spans(prompt)
         unique: dict[str, Rule] = {}
-        for rule in self._rule_spans(prompt):
-            unique.setdefault(rule.text, rule)
+        for rule in spans:
+            unique.setdefault(_bare(rule.text), rule)
         candidates = list(unique.values())
+        copies = Counter(_bare(rule.text) for rule in spans)
         blocks = self._eligible_blocks(prompt, candidates)
         lanes: list[Rule | Block] = sorted([*candidates, *blocks], key=lambda lane: lane.start)
         if not lanes:
@@ -377,6 +399,8 @@ class PromptMutator:
                 continue
             offset = i % len(rotating)
             operators = (*specific, *rotating[offset:], *rotating[:offset])
-            per_lane.append([m for op in operators if (m := op(prompt, lane))])
+            per_lane.append(
+                [m for op in operators if (m := self._every_copy(op, prompt, lane, copies[_bare(lane.text)]))]
+            )
         mutants = [m for group in zip_longest(*per_lane) for m in group if m]
         return mutants[:max_mutants]

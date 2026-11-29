@@ -199,8 +199,8 @@ def test_snippet_pairs_that_concatenate_to_the_same_text_get_different_ids() -> 
     ("original", "credited"),
     [
         ("Kibar ol ve nazik konuş.", True),
-        ("Kibar ol ve nazik konuş!", True),
-        ("  Kibar ol ve nazik konuş. ", True),
+        ("\nKibar ol ve nazik konuş.\n", True),
+        ("Kibar ol ve nazik konuş!", False),
         ("Kibar ol ve nazik konuş", True),
         (".", False),
         ("Kibar ol ve nazik konuş.\nCevaplar kısa olsun.", False),
@@ -214,6 +214,15 @@ def test_a_trailing_sentence_punctuation_in_the_original_still_covers_the_senten
     unmatched = mutator.extract_unmatched_sentences(TURKISH)
 
     assert ("Kibar ol ve nazik konuş" in unmatched) is not credited
+
+
+def test_a_custom_mutant_credits_only_the_sentence_it_edits_not_one_repeating_its_words() -> None:
+    prompt = "Do not refund.\nDo not refund unless the manager approves it."
+    mutator = PromptMutator("T", [CustomMutant("T", "Do not refund.", "Refund.", "d")])
+
+    (custom,) = [m for m in mutator.generate_mutants(prompt, max_mutants=1) if m.operator_name == CUSTOM_OPERATOR]
+
+    assert custom.rules == ("Do not refund",)
 
 
 def test_each_mutant_names_the_rules_it_credits() -> None:

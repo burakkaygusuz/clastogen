@@ -25,9 +25,9 @@ from clastogen.mutation.mutator import PromptMutator
 from clastogen.reporting import terminal
 from clastogen.reporting.render import render_html, render_json, render_markdown
 from clastogen.reporting.scoring import below_threshold, summarize
-from clastogen.runner import plan_test, run_mutation, run_oracle, to_payload
+from clastogen.runner import kill_possible, plan_test, run_mutation, run_oracle, to_payload
 from clastogen.suppressions import load_suppressions
-from clastogen.trial import run_trial, soft_failed
+from clastogen.trial import expected_to_fail, run_trial, soft_failed
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +147,16 @@ def pytest_configure(config: pytest.Config) -> None:
     enabled = config.getoption("--clastogen")
     if enabled:
         _check_clastogen_dir(config)
+    elif not _is_xdist_worker(config) and (
+        inert := [
+            "--" + key.replace("_", "-")
+            for key, value in vars(config.option).items()
+            if key.startswith("clastogen_") and value is not None and value is not False
+        ]
+    ):
+        config.issue_config_time_warning(
+            pytest.PytestConfigWarning(f"{', '.join(inert)} has no effect without --clastogen"), stacklevel=2
+        )
     suppressed = load_suppressions(config.rootpath) if enabled else set()
     custom = load_custom_mutants(config.rootpath) if enabled else ()
     limit: int | None = config.getoption("--clastogen-max-calls", None)
@@ -202,11 +212,12 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, None, None]:
         _check_nested_clastogen_dirs(item.config, {item.path.parent})
     res = yield
 
-    if not marker or soft_failed(item.config):
+    if not marker or soft_failed(item.config) or expected_to_fail(item):
         return res
 
     params, prompt_text = _parse_marker(item, marker)
     state = item.config.stash[STATE_KEY]
+    _check_marker(item, params, state)
     trial = state.budget.wrap(partial(run_trial, item))
     if (samples := params.oracle_samples) is not None:
         oracle = []
@@ -262,6 +273,46 @@ def _check_custom_mutants(session: pytest.Session, state: ClastogenPluginState) 
             raise pytest.UsageError(f"{exc} (.clastogen/mutants.toml, used by '{item.nodeid}')") from exc
 
 
+def _check_marker(item: pytest.Item, params: ClastogenParams, state: ClastogenPluginState) -> None:
+    """Raises when Clastogen would misread a marked test: a second clastogen marker, xfail, or an SPRT that cannot kill."""
+    if len(list(item.iter_markers("clastogen"))) > 1:
+        raise pytest.UsageError(
+            f"Test '{item.nodeid}' has more than one @pytest.mark.clastogen; Clastogen reads only the closest one, "
+            "so use one test per target."
+        )
+    if expected_to_fail(item):
+        raise pytest.UsageError(
+            f"Test '{item.nodeid}' is marked xfail; Clastogen mutates only tests that are expected to pass."
+        )
+    tests = state.tests.get(params.target, 1)
+    if params.oracle_samples is None and not kill_possible(params, tests):
+        after = "the lowest baseline Clastogen accepts (8/10)" if params.p0 is None else f"p0={params.p0}"
+        raise pytest.UsageError(
+            f"Test '{item.nodeid}' can never kill a mutant: {params.max_steps} failed trial(s) stay below the SPRT "
+            f"kill bound at {after}, alpha={params.alpha} split over {tests} test(s) of '{params.target}'. "
+            "Raise max_steps or set p0."
+        )
+
+
+def _check_markers(session: pytest.Session, state: ClastogenPluginState) -> None:
+    """Fails the run before any trial when Clastogen would misread a marked test.
+
+    An xdist worker skips it, as in _check_custom_mutants; there pytest_runtest_call fails the test instead, except
+    that an xfail test is left unmutated. A marker with invalid arguments is left to that call too, which names the
+    bad argument.
+    """
+    if _is_xdist_worker(session.config):
+        return
+    for item in session.items:
+        if (marker := item.get_closest_marker("clastogen")) is None:
+            continue
+        try:
+            params = ClastogenParams(*marker.args, **marker.kwargs)
+        except (TypeError, ValueError):
+            continue
+        _check_marker(item, params, state)
+
+
 def _count_tests(session: pytest.Session, state: ClastogenPluginState) -> None:
     repeats = getattr(session.config, "workerinput", {}).get("clastogen_repeats", 1)
     for item in session.items:
@@ -300,6 +351,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         _check_nested_clastogen_dirs(
             config, {item.path.parent for item in session.items if item.get_closest_marker("clastogen")}
         )
+    _check_markers(session, state)
     _check_custom_mutants(session, state)
     if config.option.collectonly:
         _collect_preview(session, state)

@@ -1,18 +1,29 @@
 """Reruns a collected test as one trial on fresh fixtures.
 
 This is the only module that touches pytest internals (`Function._request`, `TopRequest._fixture_defs`,
-`tmppath_result_key`, `caplog_handler_key`, `TestCaseFunction`): pytest offers no public way to re-execute function-scoped fixtures, and pytest-rerunfailures
-relies on the same private API.
+`tmppath_result_key`, `caplog_handler_key`, `TestCaseFunction`, `evaluate_xfail_marks`): pytest offers no public way to re-execute function-scoped fixtures, and pytest-rerunfailures
+relies on the same private API; nor a public way to evaluate xfail marks.
 """
 
 import sys
 
 import pytest
 from _pytest.logging import caplog_handler_key
+from _pytest.skipping import evaluate_xfail_marks
 from _pytest.tmpdir import tmppath_result_key
 from _pytest.unittest import TestCaseFunction
 
 from clastogen.exceptions import TrialError, TrialSkipped
+
+
+def expected_to_fail(item: pytest.Item) -> bool:
+    """True when pytest would treat the test as xfail; a condition that cannot be evaluated counts as False, so pytest reports it at setup."""
+    if not item.config.pluginmanager.hasplugin("skipping") or item.config.getoption("runxfail", False):
+        return False
+    try:
+        return bool(evaluate_xfail_marks(item))
+    except pytest.fail.Exception:
+        return False
 
 
 def _reset_function_fixtures(item: pytest.Item) -> None:

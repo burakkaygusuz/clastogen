@@ -110,6 +110,13 @@ def test_fail_under_outside_0_to_100_is_a_usage_error(pytester: pytest.Pytester,
     assert "--clastogen-fail-under must be between 0 and 100" in result.stderr.str()
 
 
+def test_clastogen_options_without_clastogen_warn_that_they_do_nothing(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(agent=AGENT, test_budget=_TEST)
+    result = pytester.runpytest("--clastogen-fail-under=0", "--clastogen-json=r.json")
+    assert result.ret == pytest.ExitCode.OK
+    result.stdout.fnmatch_lines(["*--clastogen-fail-under, --clastogen-json has no effect without --clastogen*"])
+
+
 @pytest.mark.parametrize("value", ["0", "100"])
 def test_fail_under_accepts_the_boundaries(pytester: pytest.Pytester, value: str) -> None:
     pytester.makepyfile(agent=AGENT, test_budget=_TEST)

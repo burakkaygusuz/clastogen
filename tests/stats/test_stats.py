@@ -193,6 +193,22 @@ def test_unpaired_regression_rejects_non_bool_evaluator_output() -> None:
         evaluate_regression(bad, lambda: True, sample_count=5, paired=True)
 
 
+@pytest.mark.parametrize(
+    ("sample_count", "confidence", "paired"),
+    [(5, 0.999, False), (5, 0.99, True), (6, 0.99, True)],
+)
+def test_regression_rejects_a_sample_count_too_small_to_ever_regress(
+    sample_count: int, confidence: float, paired: bool
+) -> None:
+    with pytest.raises(ValueError, match="cannot show a regression"):
+        evaluate_regression(lambda: True, lambda: False, confidence, sample_count, paired)
+
+
+def test_regression_accepts_the_smallest_sample_count_that_can_regress() -> None:
+    assert compare_pass_counts(5, 0, 5, confidence=0.99).regressed
+    assert evaluate_regression(lambda: True, lambda: False, 0.99, sample_count=7, paired=True).regressed
+
+
 def test_unpaired_regression_is_one_sided() -> None:
     worse = evaluate_regression(
         lambda: True, itertools.cycle([False, False, False, True]).__next__, sample_count=40, paired=False
