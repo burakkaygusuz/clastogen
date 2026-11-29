@@ -39,7 +39,7 @@ A weak eval passes with a good prompt and with a broken prompt. Your CI stays gr
 
 ## How it works
 
-1. Clastogen finds the rules in your system prompt: sentences with a word such as `must`, `never`, `always`, `only`, `if`, `unless`, `escalate` or `refuse`, or with a number. Role sentences ("You are …") are skipped.
+1. Clastogen finds the rules in your system prompt: sentences with a word such as `must`, `never`, `always`, `only`, `if`, `unless`, `escalate` or `refuse`, or with a number. Role sentences ("You are …") are skipped unless they also state a rule, such as "You are an agent who must never share PII."
 2. It makes mutants. Each mutant has one fault: a rule is deleted, inverted ("never" → "ALWAYS"), weakened ("must" → "should"), its number is multiplied by 10, its "unless …" clause is dropped, its comparator is flipped ("at most" → "AT LEAST"), its scope is narrowed ("all" → "SOME"), or a whole section or `<example>` is deleted. Every rule gets one mutant before any rule gets a second, so a small `max_mutants` still spreads over the prompt.
 3. It runs your marked tests with each mutant. If a test fails, the mutant is **killed**. If all tests pass, the mutant **survived**: that is a blind spot.
 4. You get a mutation score: the percentage of mutants that your tests killed. Next to it, a per-operator kill rate and a constraint coverage show where the blind spots are, and which rules no measured mutant covers.

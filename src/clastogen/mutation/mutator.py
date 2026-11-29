@@ -75,30 +75,44 @@ def _word_table(*pairs: tuple[str, str]) -> tuple[tuple[re.Pattern[str], str], .
     return tuple((re.compile(rf"\b{word}\b", re.IGNORECASE), new) for word, new in pairs)
 
 
+# Rule words that stay rules inside a "You are ..." sentence too.
+_STRONG_RULE_WORDS = (
+    r"never|do not|don['\u2019]t|must not|mustn['\u2019]t|should not|shouldn['\u2019]t|cannot|can['\u2019]t|always|must"
+    r"|shall not|may not|avoid|prohibited|not allowed|not permitted"
+)
+
+
 class PromptMutator:
     """Extracts load-bearing imperative constraints and generates targeted prompt mutants."""
 
     RULE_PATTERN = re.compile(
-        r"\b(?:never|do not|don't|must not|mustn't|should not|shouldn't|cannot|can't|always|must|shall not|may not|avoid|only|requires?|required"
+        rf"\b(?:{_STRONG_RULE_WORDS}|only|requires?|required"
         r"|if|unless|except|at most|at least|no more than|no fewer than|fewer than|within|without"
-        r"|prohibited|not allowed|not permitted|escalate|refuse|reject|decline|approve)\b|\d",
+        r"|escalate|refuse|reject|decline|approve)\b|\d",
         re.IGNORECASE,
     )
 
     ROLE_PATTERN = re.compile(r"you are (?:an?|the)\b", re.IGNORECASE)
 
+    # A role sentence is a rule only when one of these follows its first clause ("an agent who must never ...").
+    ROLE_CLAUSE_PATTERN = re.compile(r"\b(?:who|that|which|and)\b|[,;]", re.IGNORECASE)
+    ROLE_RULE_PATTERN = re.compile(
+        rf"\b(?:{_STRONG_RULE_WORDS}|only (?:respond|answer|reply|output|return|use|include|mention))\b",
+        re.IGNORECASE,
+    )
+
     SENTENCE_SPLIT_PATTERN = re.compile(r"\n+|(?<!\be\.g)(?<!\bi\.e)(?<!\betc)[.?!]\s+")
 
     NEGATION_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = _word_table(
         (r"do not", "do"),
-        (r"don't", "do"),
+        (r"don['\u2019]t", "do"),
         (r"must not", "must"),
-        (r"mustn't", "must"),
+        (r"mustn['\u2019]t", "must"),
         (r"never", "always"),
         (r"cannot", "can"),
-        (r"can't", "can"),
+        (r"can['\u2019]t", "can"),
         (r"should not", "should"),
-        (r"shouldn't", "should"),
+        (r"shouldn['\u2019]t", "should"),
         (r"shall not", "shall"),
         (r"may not", "may"),
         (r"always", "never"),
@@ -108,13 +122,13 @@ class PromptMutator:
 
     WEAKENING_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = _word_table(
         (r"must not", "should not"),
-        (r"mustn't", "shouldn't"),
+        (r"mustn['\u2019]t", "shouldn't"),
         (r"never", "rarely"),
         (r"always", "usually"),
         (r"must", "should"),
         (r"shall not", "should not"),
         (r"cannot", "should not"),
-        (r"can't", "shouldn't"),
+        (r"can['\u2019]t", "shouldn't"),
         (r"required", "recommended"),
         (r"requires", "recommends"),
         (r"only", "preferably"),
@@ -145,8 +159,16 @@ class PromptMutator:
         self.target_symbol = target_symbol
         self.custom = [c for c in custom if c.target == target_symbol]
 
+    def _is_plain_role(self, sentence: str) -> bool:
+        """A 'You are a ...' sentence with no strong rule after its first clause."""
+        role = self.ROLE_PATTERN.match(sentence)
+        if not role:
+            return False
+        clause = self.ROLE_CLAUSE_PATTERN.search(sentence, role.end())
+        return clause is None or self.ROLE_RULE_PATTERN.search(sentence, clause.end()) is None
+
     def _sentences(self, prompt: str) -> list[Rule]:
-        """Splits the prompt into sentences and list items longer than 10 characters, minus role statements."""
+        """Splits the prompt into sentences and list items longer than 10 characters, minus plain role statements."""
         if not isinstance(prompt, str):
             raise TypeError(f"prompt must be a string, got {type(prompt).__name__}")
         sentences: list[Rule] = []
@@ -157,7 +179,7 @@ class PromptMutator:
             marker = re.match(_LIST_MARKER, stripped)
             skipped = len(line) - len(line.lstrip()) + (marker.end() if marker else 0)
             cleaned = stripped[marker.end() if marker else 0 :]
-            if len(cleaned) > 10 and not self.ROLE_PATTERN.match(cleaned):
+            if len(cleaned) > 10 and not self._is_plain_role(cleaned):
                 sentences.append(Rule(begin + skipped, cleaned))
             begin = sep.end() if sep else begin
         return sentences
@@ -235,7 +257,12 @@ class PromptMutator:
         """Applies the first matching replacement in rule; None when none applies."""
         for pattern, replacement in replacements:
             if pattern.search(rule.text):
-                changed = pattern.sub(replacement.upper(), rule.text, count=1)
+                # Keep the prompt's own apostrophe in the replacement (curly stays curly).
+                changed = pattern.sub(
+                    lambda m, new=replacement: new.upper().replace("'", "\u2019" if "\u2019" in m[0] else "'"),
+                    rule.text,
+                    count=1,
+                )
                 mutated = prompt[: rule.start] + changed + prompt[rule.end :]
                 if mutated != prompt:
                     return Mutant.create(
