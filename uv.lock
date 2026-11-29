@@ -58,7 +58,7 @@ wheels = [
 
 [[package]]
 name = "clastogen"
-version = "0.13.0"
+version = "0.13.1"
 source = { editable = "." }
 dependencies = [
     { name = "pytest" },
