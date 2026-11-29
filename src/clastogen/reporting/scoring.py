@@ -206,8 +206,8 @@ def calls_line(summary: MutationSummary) -> str | None:
     """Returns the SPRT call count against a fixed-N test with the same error rates, or None when nothing was sampled."""
     if not summary.fixed_calls:
         return None
-    saved = (1 - summary.calls / summary.fixed_calls) * 100.0
-    outcome = f"{saved:.0f}% fewer" if saved > 0 else "no saving"
+    saved = (summary.fixed_calls - summary.calls) * 100 // summary.fixed_calls
+    outcome = f"{saved}% fewer" if summary.calls < summary.fixed_calls else "no saving"
     return f"Calls: {summary.calls} (a fixed-N test with the same error rates needs {summary.fixed_calls}: {outcome})"
 
 

@@ -125,7 +125,7 @@ Baselines: 2 stable tests, 10/10 runs passed (-v shows each test)
 2 survived: your tests still pass with these prompt faults.
     Add an assertion that fails for each one, or suppress its ID in .clastogen/suppressions.toml.
 Mutation Score: 60.0% (3 of 5 killed); Wilson 95% CI 23.1%-88.2%
-Calls: 21 (a fixed-N test with the same error rates needs 95: 78% fewer)
+Calls: 21 (a fixed-N test with the same error rates needs 95: 77% fewer)
 By operator: change_threshold 0/1 (0%), delete_constraint 1/1 (100%), invert_negation 1/2 (50%), weaken_modal 1/1 (100%)
 Constraint Coverage: 1 of 2 constraints killed (50.0%); 1 survived or inconclusive, 0 untested
 Rules, weakest first (A mutant is killed if any test kills it; a rule's mutants are those that were measured; the test named is the lowest test ID among the killers.)
