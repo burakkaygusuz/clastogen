@@ -122,7 +122,7 @@ def test_markdown_snapshot_of_per_rule_evidence() -> None:
     assert md == (
         "## Clastogen mutation testing\n\n"
         "**Mutation Score: 50.0% (1 of 2 killed); Wilson 95% CI 9.5%-90.5%**\n\n"
-        "Calls: 6 (a fixed-N test with the same error rates needs 6000: 100% fewer)\n\n"
+        "Calls: 6 (a fixed-N test with the same error rates needs 6000: 99% fewer)\n\n"
         "By operator: op 1/2 (50%)\n\n"
         "Constraint Coverage: 1 of 3 constraints killed (33.3%); 0 survived or inconclusive, 2 untested\n\n"
         "Rules (A mutant is killed if any test kills it; a rule's mutants are those that were measured; the test named is the lowest test ID among the killers.)\n\n"

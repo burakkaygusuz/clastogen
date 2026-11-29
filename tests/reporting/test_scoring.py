@@ -127,6 +127,11 @@ def test_calls_line_reports_the_saving_against_fixed_n() -> None:
     assert calls_line(summary) == "Calls: 30 (a fixed-N test with the same error rates needs 112: 73% fewer)"
 
 
+def test_calls_line_rounds_an_exact_percentage_down_without_float_error() -> None:
+    summary = MutationSummary(results=(), counts={}, score=None, calls=9, fixed_calls=10)
+    assert calls_line(summary) == "Calls: 9 (a fixed-N test with the same error rates needs 10: 10% fewer)"
+
+
 @pytest.mark.parametrize("calls", [18, 25])
 def test_calls_line_admits_when_there_is_no_saving(calls: int) -> None:
     summary = MutationSummary(results=(), counts={}, score=None, calls=calls, fixed_calls=18)
