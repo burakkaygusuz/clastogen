@@ -187,6 +187,7 @@ class MutationSummary:
     """Order-independent aggregate of all mutant evaluations in a session.
 
     calls and fixed_calls sum sample_count and fixed_n over every sampled execution, not only the merged results.
+    An execution without a fixed_n adds MAX_FIXED_N to fixed_calls, a lower bound.
     behavior maps a mutant ID to the strongest label of any probe; mutants no probe measured are absent.
     tests maps a target to T, the number of tests the SPRT alpha of its mutants is divided by.
     """

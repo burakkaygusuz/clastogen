@@ -107,14 +107,19 @@ def test_calls_sum_every_execution_not_only_the_merged_one() -> None:
 
 
 def test_calls_ignore_executions_the_sprt_did_not_run() -> None:
-    summary = summarize(
-        [
-            replace(_exec("m1", MutantStatus.ERROR), sample_count=None, llr=None),
-            replace(_exec("m2", MutantStatus.KILLED), sample_count=4, fixed_n=None),
-        ]
-    )
+    summary = summarize([replace(_exec("m1", MutantStatus.ERROR), sample_count=None, llr=None)])
     assert (summary.calls, summary.fixed_calls) == (0, 0)
     assert calls_line(summary) is None
+
+
+def test_calls_count_trials_without_a_fixed_size_and_use_a_lower_bound() -> None:
+    summary = summarize(
+        [
+            replace(_exec("m1", MutantStatus.INCONCLUSIVE), sample_count=30, fixed_n=None),
+            replace(_exec("m2", MutantStatus.KILLED), sample_count=4, fixed_n=18),
+        ]
+    )
+    assert (summary.calls, summary.fixed_calls) == (34, 2018)
 
 
 def test_calls_line_reports_the_saving_against_fixed_n() -> None:

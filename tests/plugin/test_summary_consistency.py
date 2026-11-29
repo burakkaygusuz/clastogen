@@ -312,3 +312,23 @@ def test_fail_under_is_not_reported_when_no_test_is_selected(pytester: pytest.Py
     result = pytester.runpytest("--clastogen", "--clastogen-fail-under=50", "-k", "nothing_matches")
     assert result.ret == pytest.ExitCode.NO_TESTS_COLLECTED
     assert "fail-under 50.0%: FAILED" not in result.stdout.str()
+
+
+def test_calls_count_trials_when_no_fixed_size_comparison_exists(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        agent=AGENT,
+        test_calls="""
+import pytest, agent
+
+@pytest.mark.clastogen(target="agent:PROMPT", max_mutants=2, p0=0.9, delta=0.02, max_steps=30)
+def test_tiny_delta():
+    assert agent.PROMPT
+""",
+    )
+    json_out = pytester.path / "out.json"
+    result = pytester.runpytest("--clastogen", f"--clastogen-json={json_out}")
+    data = json.loads(json_out.read_text(encoding="utf-8"))
+
+    check.equal(data["counts"]["INCONCLUSIVE"], 2)
+    check.equal((data["calls"], data["fixed_calls"]), (60, 4000))
+    check.is_in("Calls: 60 (", result.stdout.str())
