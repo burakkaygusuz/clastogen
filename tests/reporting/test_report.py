@@ -131,7 +131,7 @@ def test_markdown_snapshot_of_per_rule_evidence() -> None:
         "| ` always greet ` | ` untested: no measured mutant ` |\n"
         "| ` never leak ` | ` untested: no measured mutant ` |\n"
         "| ` rule ` | ` killed: 1 of 2 mutants killed by test_a ` |\n\n"
-        "Unmutated sentences (no rule keyword or digit, so no rule-level mutant):\n\n"
+        "Unmutated sentences (no rule keyword or number, so no rule-level mutant):\n\n"
         "- ` Be friendly. `\n\n"
         "| Status | Mutant | Change | Tests |\n"
         "| --- | --- | --- | --- |\n"

@@ -156,7 +156,7 @@ def _write_rules(terminalreporter: pytest.TerminalReporter, summary: MutationSum
         )
     if summary.unmutated:
         terminalreporter.write_line(
-            "Unmutated sentences (no rule keyword or digit, so no rule-level mutant):", yellow=True
+            "Unmutated sentences (no rule keyword or number, so no rule-level mutant):", yellow=True
         )
         _write_capped(terminalreporter, [_clip(sentence, 100) for _, sentence in summary.unmutated], verbose)
 

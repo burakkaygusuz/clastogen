@@ -131,7 +131,7 @@ Constraint Coverage: 1 of 2 constraints killed (50.0%); 1 survived or inconclusi
 Rules, weakest first (A mutant is killed if any test kills it; a rule's mutants are those that were measured; the test named is the lowest test ID among the killers.)
     survived: 0 of 2 mutants killed  You must never approve refund requests exceeding $50 withou…
     killed: 3 of 3 mutants killed by test_identity_verification_is_enforced  You must always verify customer identity before providing b…
-Unmutated sentences (no rule keyword or digit, so no rule-level mutant):
+Unmutated sentences (no rule keyword or number, so no rule-level mutant):
     Be professional and concise
 ```
 
