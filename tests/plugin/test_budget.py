@@ -95,6 +95,21 @@ def test_max_calls_below_the_worker_count_is_a_usage_error(pytester: pytest.Pyte
     assert "--clastogen-max-calls 1 is below the 2 xdist workers" in result.stderr.str()
 
 
+def test_max_calls_counts_the_workers_of_a_multiplied_tx(pytester: pytest.Pytester, subprocess_env: None) -> None:
+    pytester.makepyfile(agent=AGENT, test_budget=_TEST)
+    result = pytester.runpytest_subprocess(
+        "--clastogen", "--clastogen-max-calls=1", "--tx", "2*popen", "--dist", "load"
+    )
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "below the 2 xdist workers" in result.stderr.str()
+
+
+def test_tx_without_dist_runs_in_process_and_counts_no_workers(pytester: pytest.Pytester, subprocess_env: None) -> None:
+    pytester.makepyfile(agent=AGENT, test_budget=_TEST)
+    result = pytester.runpytest_subprocess("--clastogen", "--clastogen-max-calls=1", "--tx", "popen", "--tx", "popen")
+    assert result.ret == pytest.ExitCode.OK
+
+
 def test_max_calls_below_one_is_a_usage_error(pytester: pytest.Pytester) -> None:
     pytester.makepyfile(agent=AGENT, test_budget=_TEST)
     result = pytester.runpytest("--clastogen", "--clastogen-max-calls=0")
