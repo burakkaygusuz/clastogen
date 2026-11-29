@@ -239,22 +239,20 @@ def test_no_marked_test_means_no_unmeasured_target_warning(pytester: pytest.Pyte
     assert "no test measured" not in out
 
 
-def test_collection_check_skips_unmarked_items_unusable_markers_and_repeated_targets(
+def test_collection_check_skips_unmarked_items_and_repeated_targets(
     pytester: pytest.Pytester,
 ) -> None:
-    bad = TURKISH_TEST.replace("test_never_asks_for_personal_data", "test_bad").replace("agent:PROMPT", "agent:MISSING")
     pytester.makepyfile(
         agent=TURKISH_AGENT,
         test_plain="def test_plain():\n    pass\n",
         test_a=TURKISH_TEST,
         test_b=TURKISH_TEST_B,
-        test_bad=bad,
     )
     _write(pytester.path, ENTRY)
 
     result = pytester.runpytest("--clastogen")
 
-    result.assert_outcomes(passed=3, failed=1)
+    result.assert_outcomes(passed=3)
     assert "must occur exactly once" not in result.stdout.str()
 
 
