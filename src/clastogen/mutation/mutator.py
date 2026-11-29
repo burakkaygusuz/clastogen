@@ -333,31 +333,42 @@ class PromptMutator:
         )
 
     def _block_mutant(self, prompt: str, block: Block) -> Mutant | None:
-        """Removes the whole section or example with its heading or tags; None when the prompt is unchanged."""
-        mutated = re.sub(r"\n{3,}", "\n\n", prompt[: block.start] + prompt[block.end :]).strip()
+        """Removes the whole section or example with its heading or tags, and every identical copy; None when the prompt is unchanged."""
+        original = prompt[block.start : block.end]
+        mutated = prompt
+        # Only blocks: plain text that repeats a block stays. A section runs to the next heading or the end of the
+        # prompt, so copies can differ in trailing whitespace.
+        copies = [b for b in find_blocks(prompt) if prompt[b.start : b.end].rstrip() == original.rstrip()]
+        # Back to front, so the earlier spans stay valid.
+        for b in reversed(copies):
+            mutated = mutated[: b.start] + mutated[b.end :]
+        mutated = re.sub(r"\n{3,}", "\n\n", mutated).strip()
         if mutated == prompt:
             return None
         return Mutant.create(
             target_symbol=self.target_symbol,
             operator_name=f"delete_{block.kind}",
-            original_snippet=prompt[block.start : block.end],
+            original_snippet=original,
             mutated_snippet="[DELETED]",
             mutated_prompt=mutated,
             description=f"Deleted {block.kind}: '{_clip(block.label, 60)}'",
         )
 
     def _eligible_blocks(self, prompt: str, rules: Sequence[Rule]) -> list[Block]:
-        """Keeps examples and sections that hold a rule, and drops blocks over half of the prompt."""
+        """Keeps examples and sections that hold a rule, and drops blocks whose copies together are over half of the prompt."""
         seen: set[str] = set()
         eligible: list[Block] = []
-        for b in find_blocks(prompt):
+        blocks = find_blocks(prompt)
+        copies = Counter(prompt[b.start : b.end].rstrip() for b in blocks)
+        for b in blocks:
             text = prompt[b.start : b.end]
+            key = text.rstrip()
             if (
-                len(text) * 2 <= len(prompt)
+                len(text) * copies[key] * 2 <= len(prompt)
                 and (b.kind == "example" or any(b.start <= rule.start and rule.end <= b.end for rule in rules))
-                and text not in seen
+                and key not in seen
             ):
-                seen.add(text)
+                seen.add(key)
                 eligible.append(b)
         return eligible
 
