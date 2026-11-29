@@ -138,6 +138,15 @@ def _check_nested_clastogen_dirs(config: pytest.Config, test_dirs: set[Path]) ->
     _fail_on_ignored_clastogen_dirs(nested, rootpath)
 
 
+def _workers(config: pytest.Config) -> int:
+    """The xdist workers this process starts; --tx alone does not distribute, it needs a --dist mode."""
+    if config.getoption("dist", "no") == "no" or not config.getoption("tx", ()):
+        return 0
+    from xdist.workermanage import parse_tx_spec_config  # --dist exists, so xdist is installed
+
+    return len(parse_tx_spec_config(config))
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Registers the marker and builds the plugin state: suppressions, custom mutants and the call budget, split across xdist workers."""
     config.addinivalue_line(
@@ -165,7 +174,7 @@ def pytest_configure(config: pytest.Config) -> None:
     fail_under: float | None = config.getoption("--clastogen-fail-under", None)
     if fail_under is not None and not 0 <= fail_under <= 100:
         raise pytest.UsageError(f"--clastogen-fail-under must be between 0 and 100, got {fail_under}")
-    workers = len(config.getoption("tx", ()))
+    workers = _workers(config)
     if limit is not None and workers > limit:
         raise pytest.UsageError(f"--clastogen-max-calls {limit} is below the {workers} xdist workers; each needs one")
     if limit is not None and _is_xdist_worker(config):
