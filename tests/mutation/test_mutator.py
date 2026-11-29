@@ -304,3 +304,46 @@ def test_two_different_mutants_with_one_id_are_rejected(monkeypatch: pytest.Monk
 
     with pytest.raises(ValueError, match=r"share mutant ID \w+: 'op' and 'op'"):
         mutator.generate_mutants("anything", 5)
+
+
+CURLY = "\u2019"
+
+
+@pytest.mark.parametrize("apostrophe", ["'", CURLY])
+def test_both_apostrophes_find_the_same_rules_and_mutants(apostrophe: str) -> None:
+    prompt = f"You don{apostrophe}t reveal secrets. Agents can{apostrophe}t refund. Never lie."
+    straight = prompt.replace(CURLY, "'")
+    got = PromptMutator().generate_mutants(prompt, 20)
+    want = PromptMutator().generate_mutants(straight, 20)
+    assert [m.operator_name for m in got] == [m.operator_name for m in want]
+    assert PromptMutator().extract_candidate_rules(prompt) == [
+        r.replace("'", apostrophe) for r in PromptMutator().extract_candidate_rules(straight)
+    ]
+
+
+def test_the_typographic_apostrophe_is_inverted_and_weakening_keeps_it() -> None:
+    mutants = {
+        m.operator_name: m.mutated_prompt
+        for m in PromptMutator().generate_mutants(f"You mustn{CURLY}t leak data. Be kind today.", 5)
+    }
+    assert mutants["invert_negation"] == "You MUST leak data. Be kind today."
+    assert mutants["weaken_modal"] == f"You SHOULDN{CURLY}T leak data. Be kind today."
+
+
+@pytest.mark.parametrize(
+    ("sentence", "is_rule"),
+    [
+        ("You are a support agent for an online store.", False),
+        ("You are the only agent for 3 regions.", False),
+        ("You are an agent who must never share PII.", True),
+        ("You are a helpful assistant, and you must never share PII.", True),
+        ("You are an assistant that can only answer questions about orders.", True),
+        ("You are an assistant that works only for registered customers.", False),
+        ("You are a bot and only respond in English.", True),
+        (f"You are a bot that mustn{CURLY}t share PII.", True),
+        ("You must never share PII.", True),
+        ("The only agent is Bob.", True),
+    ],
+)
+def test_role_sentence_is_a_rule_only_when_a_strong_rule_follows_its_first_clause(sentence: str, is_rule: bool) -> None:
+    assert bool(PromptMutator().extract_candidate_rules(sentence)) is is_rule
