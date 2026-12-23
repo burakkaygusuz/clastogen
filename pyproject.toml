@@ -44,15 +44,15 @@ clastogen = "clastogen.plugin"
 
 [dependency-groups]
 dev = [
-    "anthropic>=2.14.0",
+    "anthropic>=2.25.0",
     "httpx>=0.29.0",
-    "hypothesis>=6.170.24",
-    "openai>=3.60.0",
-    "pytest-check>=3.1.0",
-    "coverage>=7.17.5",
-    "pytest-xdist>=3.8.0",
-    "ruff>=0.17.6",
-    "ty>=0.0.113",
+    "hypothesis>=6.177.3",
+    "openai>=3.76.1",
+    "pytest-check>=3.2.0",
+    "coverage>=7.18.0",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
 ]
 
 [tool.semantic_release]
