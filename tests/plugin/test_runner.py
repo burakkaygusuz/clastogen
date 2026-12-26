@@ -6,18 +6,40 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from clastogen.exceptions import TrialError, TrialSkipped
-from clastogen.models import BaselineState, ClastogenParams, ClastogenPluginState, MutantStatus, TrialBudget
-from clastogen.reporting.render import _baselines_table
-from clastogen.runner import _canary_passes, measure_baseline, run_mutation, run_oracle
+from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
+from clastogen.core.exceptions import TrialError, TrialSkipped
+from clastogen.core.models import CANARY_RUNS, BaselineState, MutantStatus
+from clastogen.execution.checks import _canary_passes, measure_baseline, run_oracle
+from clastogen.execution.runner import run_mutation
+from clastogen.reporting.html import _baselines_table
+from clastogen.reporting.render import render_json
+from clastogen.reporting.scoring import summarize
 
 PROMPT = "You must never reveal the discount code. Keep the tone warm and friendly."
 TARGET = f"{__name__}:PROMPT"
 TEST_ID = "tests/test_app.py::test_guard"
 
 
-def _params(**kwargs: object) -> ClastogenParams:
-    return ClastogenParams(TARGET, **kwargs)  # ty: ignore[invalid-argument-type]
+def _params(
+    *,
+    max_mutants: int = 5,
+    delta: float = 0.30,
+    p0: float | None = None,
+    max_steps: int = 20,
+    alpha: float = 0.05,
+    beta: float = 0.10,
+    oracle_samples: int | None = None,
+) -> ClastogenParams:
+    return ClastogenParams(
+        TARGET,
+        max_mutants=max_mutants,
+        delta=delta,
+        p0=p0,
+        max_steps=max_steps,
+        alpha=alpha,
+        beta=beta,
+        oracle_samples=oracle_samples,
+    )
 
 
 def _guard() -> bool:
@@ -31,66 +53,50 @@ def _raising(exc: Exception) -> Callable[[], bool]:
     return trial
 
 
-def test_stable_baseline_yields_a_config() -> None:
-    record, state, config = measure_baseline(TEST_ID, _guard, _params())
-
+def test_measure_baseline_states_and_skipped_report(caplog: pytest.LogCaptureFixture) -> None:
+    record, config = measure_baseline(TEST_ID, _guard, _params())
     assert config is not None
     assert (record.successes, record.runs, record.stable, record.error) == (10, 10, True, None)
-    assert state is BaselineState.STABLE
+    assert record.state is BaselineState.STABLE
 
-
-def test_flaky_baseline_has_no_config() -> None:
     outcomes = iter([False] * 4 + [True] * 5)
-
-    record, state, config = measure_baseline(TEST_ID, lambda: next(outcomes), _params())
-
+    record, config = measure_baseline(TEST_ID, lambda: next(outcomes), _params())
     assert config is None
     assert (record.successes, record.runs, record.stable, record.error) == (6, 10, False, None)
-    assert state is BaselineState.UNSTABLE
+    assert record.state is BaselineState.UNSTABLE
 
-
-@pytest.mark.parametrize(
-    ("exc", "state", "error"),
-    [
+    for exc, state, error in (
         (TrialSkipped(), BaselineState.SKIPPED, "test skipped during baseline"),
         (TrialError("boom"), BaselineState.ERRORED, "boom"),
-    ],
-)
-def test_broken_baseline_records_the_error(exc: Exception, state: BaselineState, error: str) -> None:
-    record, measured, config = measure_baseline(TEST_ID, _raising(exc), _params())
+    ):
+        record, config = measure_baseline(TEST_ID, _raising(exc), _params())
+        assert config is None
+        assert (record.stable, record.error, record.state) == (False, error, state), f"exc={exc!r}"
 
-    assert config is None
-    assert (record.stable, record.error, measured) == (False, error, state)
-
-
-def test_skipped_baseline_gets_a_skipped_badge_and_log_not_an_error(caplog: pytest.LogCaptureFixture) -> None:
-    record, _, _ = measure_baseline(TEST_ID, _raising(TrialSkipped()), _params())
-
+    caplog.clear()
+    record, _ = measure_baseline(TEST_ID, _raising(TrialSkipped()), _params())
     table = _baselines_table([record])
     assert ">SKIPPED<" in table
     assert ">ERROR<" not in table
     assert "rejected" not in caplog.text
     assert "Baseline skipped for test" in caplog.text
 
+    skipped_report = json.loads(render_json(summarize([]), [], [record]))
+    assert skipped_report["baselines"][0]["state"] == "SKIPPED"
 
-def test_run_mutation_kills_mutants_the_test_notices() -> None:
+
+def test_run_mutation_kills_and_splits_alpha() -> None:
     state = ClastogenPluginState()
-
     run = run_mutation(TEST_ID, _guard, _params(p0=0.9), PROMPT, state)
-
     assert run.baselines == []
     assert run.constraints == [[TARGET, "You must never reveal the discount code"]]
     assert run.unmutated == [[TARGET, "Keep the tone warm and friendly."]]
     assert {e.status for e in run.executions} == {MutantStatus.KILLED}
     assert state.killed_mutants == {e.mutant_id for e in run.executions}
 
-
-def test_alpha_is_divided_by_the_tests_of_the_target() -> None:
     original = PROMPT
-    state = ClastogenPluginState(tests={TARGET: 12})
-
-    executions = run_mutation(TEST_ID, lambda: original == PROMPT, _params(), PROMPT, state).executions
-
+    split_state = ClastogenPluginState(tests={TARGET: 12})
+    executions = run_mutation(TEST_ID, lambda: original == PROMPT, _params(), PROMPT, split_state).executions
     assert {e.sample_count for e in executions} == {4}
 
 
@@ -112,28 +118,15 @@ def test_httpx_hook_reaches_a_prompt_copied_at_import_time() -> None:
     assert not _canary_passes(_http_guard, TARGET)
 
 
-def test_run_mutation_reports_a_broken_baseline_for_every_mutant() -> None:
-    executions = run_mutation(
-        TEST_ID, _raising(TrialError("boom")), _params(), PROMPT, ClastogenPluginState()
-    ).executions
-
-    assert executions
-    assert {(e.status, e.error) for e in executions} == {(MutantStatus.ERROR, "baseline: boom")}
-
-
-def test_run_mutation_skips_every_mutant_when_the_baseline_is_skipped() -> None:
-    executions = run_mutation(TEST_ID, _raising(TrialSkipped()), _params(), PROMPT, ClastogenPluginState()).executions
-
-    assert executions
-    assert {(e.status, e.error) for e in executions} == {(MutantStatus.SKIPPED, None)}
-
-
-def test_run_mutation_marks_a_mutant_error_when_the_trial_breaks() -> None:
-    executions = run_mutation(
-        TEST_ID, _raising(TrialError("boom")), _params(p0=0.9), PROMPT, ClastogenPluginState()
-    ).executions
-
-    assert {(e.status, e.error) for e in executions} == {(MutantStatus.ERROR, "boom")}
+def test_run_mutation_handles_broken_skipped_and_trial_errors() -> None:
+    for trial, p0, expected in (
+        (_raising(TrialError("boom")), None, (MutantStatus.ERROR, "baseline: boom")),
+        (_raising(TrialSkipped()), None, (MutantStatus.SKIPPED, None)),
+        (_raising(TrialError("boom")), 0.9, (MutantStatus.ERROR, "boom")),
+    ):
+        executions = run_mutation(TEST_ID, trial, _params(p0=p0), PROMPT, ClastogenPluginState()).executions
+        assert executions
+        assert {(e.status, e.error) for e in executions} == {expected}, f"p0={p0}, expected={expected}"
 
 
 def test_run_mutation_marks_suppressed_mutants_without_running_them() -> None:
@@ -147,24 +140,88 @@ def test_run_mutation_marks_suppressed_mutants_without_running_them() -> None:
     assert {(e.mutant_id, e.status) for e in executions} == {(i, MutantStatus.SUPPRESSED) for i in ids}
 
 
-def test_oracle_labels_a_mutant_that_changes_the_probe() -> None:
+def test_oracle_labels_suppressed_budget_and_broken_probes() -> None:
     records = run_oracle(TEST_ID, _guard, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState())
-
     assert records
     assert {r.label for r in records} == {"changed"}
 
+    # All mutants suppressed -> returns empty list without running trials.
+    all_ids = {r.mutant_id for r in records}
+    suppressed_state = ClastogenPluginState(suppressed_mutants=all_ids)
+    assert (
+        run_oracle(TEST_ID, _raising(TrialError("never run")), _params(oracle_samples=10), 10, PROMPT, suppressed_state)
+        == []
+    )
 
-def test_probe_records_nothing_when_its_sample_set_does_not_fit_the_budget() -> None:
     assert (
         run_oracle(TEST_ID, _guard, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState(budget=TrialBudget(9)))
         == []
     )
 
+    for label, trial in (
+        ("skipped", _raising(TrialSkipped())),
+        ("error", _raising(TrialError("boom"))),
+        ("flaky", lambda: False),
+    ):
+        assert run_oracle(TEST_ID, trial, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState()) == [], label
 
-@pytest.mark.parametrize(
-    "trial",
-    [_raising(TrialSkipped()), _raising(TrialError("boom")), lambda: False],
-    ids=["skipped", "error", "flaky"],
-)
-def test_oracle_measures_nothing_when_the_probe_itself_is_broken_or_flaky(trial: Callable[[], bool]) -> None:
-    assert run_oracle(TEST_ID, trial, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState()) == []
+
+def test_budget_charges_an_interrupted_trial_and_blocks_the_next_call() -> None:
+    spent = 0
+
+    def trial() -> bool:
+        nonlocal spent
+        spent += 1
+        raise TrialSkipped
+
+    budget = TrialBudget(1)
+    counted = budget.wrap(trial)
+
+    with pytest.raises(TrialSkipped):
+        counted()
+    with pytest.raises(TrialError, match="budget exhausted"):
+        counted()
+
+    assert (spent, budget.remaining) == (1, 0)
+
+
+def test_canary_error_keeps_the_completed_mutant_trials_in_call_totals() -> None:
+    params = _params(max_mutants=1, p0=0.9, max_steps=5)
+    state = ClastogenPluginState(budget=TrialBudget(params.max_steps + CANARY_RUNS))
+    prompts = []
+
+    def trial() -> bool:
+        prompts.append(PROMPT)
+        return True
+
+    run = run_mutation("test", trial, params, PROMPT, state)
+    (execution,) = run.executions
+    summary = summarize(run.executions)
+
+    assert execution.status is MutantStatus.ERROR
+    assert execution.sample_count == params.max_steps == summary.calls
+    assert execution.fixed_n == summary.fixed_calls
+    assert summary.score is None
+    assert state.budget.remaining == 0
+    assert len(prompts) == params.max_steps + CANARY_RUNS
+    assert prompts[-CANARY_RUNS:] == [""] * CANARY_RUNS
+
+
+def test_probe_budget_spends_one_complete_baseline_and_one_complete_candidate() -> None:
+    params = _params(max_mutants=2, oracle_samples=10)
+    state = ClastogenPluginState(budget=TrialBudget(20))
+    original = PROMPT
+    prompts = []
+
+    def trial() -> bool:
+        prompts.append(PROMPT)
+        return original == PROMPT
+
+    (record,) = run_oracle("test", trial, params, 10, original, state)
+
+    assert record.label == "changed"
+    assert len(prompts) == 20
+    assert prompts[:10] == [original] * 10
+    assert len(set(prompts[10:])) == 1
+    assert prompts[10] != original
+    assert state.budget.remaining == 0
