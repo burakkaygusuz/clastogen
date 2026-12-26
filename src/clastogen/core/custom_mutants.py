@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from clastogen.models import CustomMutant
-from clastogen.toml_tables import has_control_character, read_toml_tables
+from clastogen.core.models import CustomMutant
+from clastogen.core.toml_tables import has_control_character, read_toml_tables
 
 CUSTOM_MUTANTS_PATH = Path(".clastogen") / "mutants.toml"
 _FIELDS = ("target", "original", "mutated", "description")

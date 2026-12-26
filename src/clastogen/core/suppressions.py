@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from clastogen.toml_tables import has_control_character, read_toml_tables
+from clastogen.core.toml_tables import has_control_character, read_toml_tables
 
 SUPPRESSIONS_PATH = Path(".clastogen") / "suppressions.toml"
 

@@ -69,7 +69,7 @@ jobs:
         run: |
           uv build
           for dist in "$PWD"/dist/*.whl "$PWD"/dist/*.tar.gz; do
-            uv run --isolated --no-project --with "$dist" python -c "import clastogen, clastogen.plugin; assert 'site-packages' in clastogen.__file__, clastogen.__file__; print(f'Imported clastogen {clastogen.__version__} from $dist')"
+            uv run --isolated --no-project --with "$dist" python -c "import clastogen, clastogen.pytest_plugin.plugin; assert 'site-packages' in clastogen.__file__, clastogen.__file__; print(f'Imported clastogen {clastogen.__version__} from $dist')"
             # Run from an empty directory: the repo's pytest pythonpath would shadow the installed package.
             out="$(mktemp -d)"
             (cd "$out" && uv run --isolated --no-project --with "$dist" pytest -p no:cacheprovider --pyargs clastogen.demo --clastogen --clastogen-json="$out/demo.json")
