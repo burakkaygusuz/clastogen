@@ -130,7 +130,7 @@ def _write_summary(
         )
 
     if fail_under is None:
-        ok = None if summary.score is None else summary.score == 100.0
+        ok = None if summary.score is None else not below_threshold(summary, 100.0)
     else:
         ok = not below_threshold(summary, fail_under)
     terminalreporter.write_line(score_line(summary), bold=True, green=ok is True, red=ok is False)
