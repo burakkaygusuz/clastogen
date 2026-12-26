@@ -1,8 +1,8 @@
-"""Runs the support-desk case study: REPEATS clastogen runs and one oracle labelling of the same mutants.
+"""Runs the support-desk case study: REPEATS clastogen runs and LABELLINGS independent oracle checks of the same mutants.
 
 Results go to results/<model>/. oracle.json and summary.* are committed; the raw runs (run_NN.*) are git-ignored.
 Every clastogen run is a separate serial `pytest --clastogen` process, so the Calls line is not inflated by
-workers that cannot see each other's kills. A run costs real LLM calls; a rerun refuses to start while earlier runs exist.
+workers that cannot see each other's kills. A run costs real LLM calls; each study needs a new results directory.
 
     PYTHONPATH=src:benchmarks/support_desk uv run python benchmarks/support_desk/run.py
 """
@@ -12,19 +12,74 @@ import statistics
 import subprocess
 import sys
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from threading import Event
+from typing import TypedDict
 
 import oracle
 import pi_client
 import support_agent
 from test_suite import pytestmark
 
-from clastogen import PromptMutator, compute_wilson_interval
+from clastogen import Mutant, PromptMutator, compute_wilson_interval
+from clastogen.reporting.scoring import MEASURED
+
+
+class Spread(TypedDict):
+    mean: float
+    min: float
+    max: float
+
+
+class MutantAggregate(TypedDict):
+    description: str
+    killed: int
+    runs: int
+    wilson95: list[float]
+    oracle_labels: list[bool | None]
+    quadrant: str
+
+
+class StudyProvenance(pi_client.Provenance):
+    repeats: int
+
+
+class ConstraintCoverage(TypedDict):
+    percent: float
+
+
+class RunResult(TypedDict):
+    mutant_id: str
+    description: str
+    status: str
+
+
+class RunBaseline(TypedDict):
+    noisy: bool
+
+
+class RunReport(TypedDict):
+    results: list[RunResult]
+    mutation_score: float
+    constraint_coverage: ConstraintCoverage
+    calls: int
+    baselines: list[RunBaseline]
+
+
+class StudySummary(TypedDict):
+    runs: int
+    score: Spread
+    constraint_coverage_percent: Spread
+    calls: Spread
+    noisy_baselines: int
+    quadrants: dict[str, int]
+    mutants: dict[str, MutantAggregate]
+
 
 HERE = Path(__file__).resolve().parent
-RESULTS = HERE / "results" / pi_client.MODEL.removeprefix("openrouter/").replace("/", "_")
+RESULTS = pi_client.RESULTS
 MAX_MUTANTS = pytestmark.kwargs["max_mutants"]
 REPEATS = 5
 LABELLINGS = 3
@@ -32,19 +87,19 @@ WORKERS = 4
 RUN_TIMEOUT = 3 * 3600
 
 
-def run_once(repeat: int) -> None:
+def run_once(repeat: int, expected: set[str], cancelled: Event | None = None) -> RunReport:
+    """Only a successful subprocess with a complete report can contribute to this study."""
     out = RESULTS / f"run_{repeat:02d}.json"
-    if out.exists():
-        return
+    pending = out.with_suffix(".pending")
     log = RESULTS / f"run_{repeat:02d}.log"
-    with log.open("w") as f:
+    with log.open("x") as f:
         proc = pi_client.run_group(
             [
                 sys.executable,
                 "-m",
                 "pytest",
                 "--clastogen",
-                f"--clastogen-json={out}",
+                f"--clastogen-json={pending}",
                 "-p",
                 "no:cacheprovider",
                 str(HERE / "test_suite.py"),
@@ -52,20 +107,58 @@ def run_once(repeat: int) -> None:
             timeout=RUN_TIMEOUT,
             stdout=f,
             stderr=subprocess.STDOUT,
+            worker=True,
+            cancelled=cancelled,
         )
-    if not out.exists():
-        tail = "\n".join(log.read_text().splitlines()[-20:])
-        raise RuntimeError(f"run {repeat} failed (exit {proc.returncode}):\n{tail}")
+    if proc.returncode:
+        raise RuntimeError(f"run {repeat} failed (exit {proc.returncode}). See {log}")
+    try:
+        report = json.loads(pending.read_text(encoding="utf-8"))
+        rows = report["results"]
+        percentages = (report["mutation_score"], report["constraint_coverage"]["percent"])
+        calls = report["calls"]
+        baselines = report["baselines"]
+        complete = (
+            isinstance(rows, list)
+            and len(rows) == len(expected)
+            and {row["mutant_id"] for row in rows} == expected
+            and all(row["status"] in MEASURED and isinstance(row["description"], str) for row in rows)
+            and all(isinstance(p, int | float) and not isinstance(p, bool) and 0 <= p <= 100 for p in percentages)
+            and type(calls) is int
+            and calls >= 0
+            and isinstance(baselines, list)
+            and all(isinstance(b["noisy"], bool) for b in baselines)
+        )
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        raise RuntimeError(f"Invalid report for run {repeat}. See {log}") from exc
+    if not complete:
+        raise RuntimeError(f"Incomplete report for run {repeat}. See {log}")
+    pending.replace(out)
+    return report
 
 
-def label_mutants() -> dict[str, list[bool | None]]:
-    """The oracle's labels for the mutants clastogen generates (same hashes as IDs), one list per mutant."""
-    path = RESULTS / "oracle.json"
-    if not path.exists():
-        mutants = PromptMutator(oracle.TARGET).generate_mutants(support_agent.SYSTEM_PROMPT, MAX_MUTANTS)
-        labellings = [oracle.label_all(mutants) for _ in range(LABELLINGS)]
-        path.write_text(json.dumps({m.id: [lab[m.id] for lab in labellings] for m in mutants}, indent=2) + "\n")
-    return json.loads(path.read_text())
+def run_study(expected: set[str]) -> list[RunReport]:
+    cancelled = Event()
+    with ThreadPoolExecutor(WORKERS) as pool:
+        futures: list[Future[RunReport]] = []
+        try:
+            futures.extend(pool.submit(run_once, repeat, expected, cancelled) for repeat in range(1, REPEATS + 1))
+            for future in as_completed(futures):
+                future.result()
+        except BaseException:
+            cancelled.set()
+            for future in futures:
+                future.cancel()
+            raise
+    return [future.result() for future in futures]
+
+
+def label_mutants(mutants: list[Mutant]) -> dict[str, list[bool | None]]:
+    """Always measure the current study. Historical labels have no independent provenance."""
+    labellings = [oracle.label_all(mutants) for _ in range(LABELLINGS)]
+    labels = {m.id: [lab[m.id] for lab in labellings] for m in mutants}
+    pi_client.write_atomic(RESULTS / "oracle.json", json.dumps(labels, indent=2) + "\n")
+    return labels
 
 
 def quadrant(killed: int, runs: int, labels: list[bool | None]) -> str:
@@ -75,15 +168,14 @@ def quadrant(killed: int, runs: int, labels: list[bool | None]) -> str:
     return oracle.quadrant(killed, runs, labels[0])
 
 
-def aggregate(labels: dict[str, list[bool | None]]) -> dict[str, Any]:
-    runs = [json.loads(p.read_text()) for p in sorted(RESULTS.glob("run_*.json"))]
+def aggregate(runs: list[RunReport], labels: dict[str, list[bool | None]]) -> StudySummary:
     verdicts: dict[str, list[str]] = {}
     descriptions: dict[str, str] = {}
     for run in runs:
         for r in run["results"]:
             verdicts.setdefault(r["mutant_id"], []).append(r["status"])
             descriptions[r["mutant_id"]] = r["description"]
-    mutants = {}
+    mutants: dict[str, MutantAggregate] = {}
     for mutant_id, statuses in verdicts.items():
         killed = statuses.count("KILLED")
         low, high = compute_wilson_interval(killed, len(statuses))
@@ -96,7 +188,7 @@ def aggregate(labels: dict[str, list[bool | None]]) -> dict[str, Any]:
             "quadrant": quadrant(killed, len(statuses), labels[mutant_id]),
         }
 
-    def spread(values: list[float]) -> dict[str, float]:
+    def spread(values: Sequence[float]) -> Spread:
         return {"mean": round(statistics.mean(values), 1), "min": round(min(values), 1), "max": round(max(values), 1)}
 
     return {
@@ -110,7 +202,7 @@ def aggregate(labels: dict[str, list[bool | None]]) -> dict[str, Any]:
     }
 
 
-def markdown(info: dict[str, Any], s: dict[str, Any]) -> str:
+def markdown(info: StudyProvenance, s: StudySummary) -> str:
     lines = [
         f"Model `{info['model']}` through pi {info['pi']}, clastogen {info['clastogen']}, "
         f"commit `{info['git_commit'][:9]}`, started {info['date']}.",
@@ -136,17 +228,20 @@ def markdown(info: dict[str, Any], s: dict[str, Any]) -> str:
 
 
 def main() -> None:
-    provenance = {**pi_client.provenance(), "repeats": REPEATS}
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    if any(RESULTS.glob("run_*.json")):
-        raise RuntimeError(f"{RESULTS} holds runs from an earlier commit: delete run_*.json first")
-    with ThreadPoolExecutor(WORKERS) as pool:
-        list(pool.map(run_once, range(1, REPEATS + 1)))
-    summary = aggregate(label_mutants())
+    provenance: StudyProvenance = {**pi_client.provenance(), "repeats": REPEATS}
+    mutants = list(PromptMutator(oracle.TARGET).generate_mutants(support_agent.SYSTEM_PROMPT, MAX_MUTANTS))
+    expected = {m.id for m in mutants}
+    try:
+        RESULTS.mkdir(parents=True)
+    except FileExistsError as exc:
+        raise RuntimeError(f"{RESULTS} already exists. Set BENCHMARK_RESULTS to a new directory.") from exc
+    runs = run_study(expected)
+    summary = aggregate(runs, label_mutants(mutants))
     document = {"provenance": provenance, **summary}
-    (RESULTS / "summary.json").write_text(json.dumps(document, indent=2) + "\n")
-    (RESULTS / "summary.md").write_text(markdown(document["provenance"], summary))
-    print((RESULTS / "summary.md").read_text())
+    summary_md = markdown(provenance, summary)
+    pi_client.write_atomic(RESULTS / "summary.json", json.dumps(document, indent=2) + "\n")
+    pi_client.write_atomic(RESULTS / "summary.md", summary_md)
+    print(summary_md)
 
 
 if __name__ == "__main__":
