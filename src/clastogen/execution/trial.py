@@ -13,7 +13,7 @@ from _pytest.skipping import evaluate_xfail_marks
 from _pytest.tmpdir import tmppath_result_key
 from _pytest.unittest import TestCaseFunction
 
-from clastogen.exceptions import TrialError, TrialSkipped
+from clastogen.core.exceptions import TrialError, TrialSkipped
 
 
 def expected_to_fail(item: pytest.Item) -> bool:
@@ -32,20 +32,29 @@ def _reset_function_fixtures(item: pytest.Item) -> None:
         raise TypeError(f"Cannot reset fixtures for '{item.nodeid}': only Python test functions are supported.")
     req = item._request
     fixture_defs = req._fixture_defs
-    defs = list(fixture_defs.items())
+    function_defs = [(name, fd) for name, fd in fixture_defs.items() if fd.scope == "function"]
+
+    if function_defs:
+        item.stash.setdefault(tmppath_result_key, {})
+    for _, fixturedef in reversed(function_defs):
+        fixturedef.finish(request=req)  # ty: ignore[invalid-argument-type]
+
+    for name, _ in function_defs:
+        del fixture_defs[name]
+
+    refreshed: dict[str, object] = {}
     try:
-        for name, fixturedef in defs:
-            if fixturedef.scope == "function":
-                item.stash.setdefault(tmppath_result_key, {})
-                fixturedef.finish(request=req)  # ty: ignore[invalid-argument-type]
-                del fixture_defs[name]
-                new_val = req.getfixturevalue(name)
-                if name in item.funcargs:
-                    item.funcargs[name] = new_val
+        for name, _ in function_defs:
+            new_val = req.getfixturevalue(name)
+            if name in item.funcargs:
+                refreshed[name] = new_val
     except BaseException:
-        fixture_defs.clear()
-        fixture_defs.update(defs)
+        for name, fixturedef in function_defs:
+            fixture_defs.setdefault(name, fixturedef)
         raise
+
+    item.funcargs.update(refreshed)
+
     if (caplog_handler := item.stash.get(caplog_handler_key, None)) is not None:
         caplog_handler.clear()
 
@@ -73,27 +82,42 @@ _RESET_FAILED = "fixture reset failed"
 BODY_ERROR = "unexpected execution error"
 
 
-def run_trial(item: pytest.Item) -> bool:
-    """Reruns the test on fresh fixtures: assertion failures are False, anything else unexpected is a TrialError."""
-    stage = _RESET_FAILED
+def _prepare_trial(item: pytest.Item) -> None:
+    """Resets function fixtures before running the test body; any reset or soft failure invalidates the trial."""
     try:
         _reset_function_fixtures(item)
-        stage = BODY_ERROR
-        item.runtest()
-        return not soft_failed(item.config)
     except pytest.exit.Exception:
         raise
     except (pytest.skip.Exception, pytest.xfail.Exception) as exc:
         raise TrialSkipped from exc
-    except (AssertionError, pytest.fail.Exception) as exc:
-        if stage == _RESET_FAILED:
-            raise TrialError(f"{stage}: {type(exc).__name__}") from exc
+    except (Exception, pytest.fail.Exception, SystemExit) as exc:
+        raise TrialError(f"{_RESET_FAILED}: {type(exc).__name__}") from exc
+    if soft_failed(item.config, clear=True):
+        raise TrialError(f"{_RESET_FAILED}: soft failure")
+
+
+def _observe(item: pytest.Item) -> bool:
+    """Runs the test body and returns True on pass, False on assertion/soft failure, or raises TrialSkipped/TrialError."""
+    try:
+        item.runtest()
+    except pytest.exit.Exception:
+        raise
+    except (pytest.skip.Exception, pytest.xfail.Exception) as exc:
+        raise TrialSkipped from exc
+    except (AssertionError, pytest.fail.Exception):
         return False
     except ExceptionGroup as exc:
-        if stage == _RESET_FAILED or exc.split(AssertionError)[1] is not None:
-            raise TrialError(f"{stage}: {type(exc).__name__}") from exc
-        return False
+        if exc.split(AssertionError)[1] is None:
+            return False
+        raise TrialError(f"{BODY_ERROR}: {type(exc).__name__}") from exc
     except (Exception, SystemExit) as exc:
-        raise TrialError(f"{stage}: {type(exc).__name__}") from exc
+        raise TrialError(f"{BODY_ERROR}: {type(exc).__name__}") from exc
+    return not soft_failed(item.config, clear=True)
+
+
+def run_trial(item: pytest.Item) -> bool:
+    try:
+        _prepare_trial(item)
+        return _observe(item)
     finally:
         soft_failed(item.config, clear=True)

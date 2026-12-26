@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import importlib
 import json
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
@@ -20,8 +20,10 @@ _SIGV4 = "AWS4-HMAC-SHA256"
 
 
 def _swap(text: str, original: str, mutated: str) -> str:
-    """Replaces original by mutated, unless text already holds the mutant (the attribute path got there first)."""
-    return text if original in mutated and mutated in text else text.replace(original, mutated)
+    """Replaces original by mutated without re-mutating occurrences that already hold mutated."""
+    if mutated and original in mutated:
+        return mutated.join(part.replace(original, mutated) for part in text.split(mutated))
+    return text.replace(original, mutated)
 
 
 def _replace_text(content: object, original: str, mutated: str) -> object:
@@ -53,11 +55,12 @@ def _rewritten_body(body: dict[str, Any], original: str, mutated: str) -> dict[s
     return new
 
 
-def _rewritten(request: httpx.Request, original: str, mutated: str) -> httpx.Request:
+def rewrite_request(request: httpx.Request, original: str, mutated: str) -> httpx.Request:
     """Returns request with original replaced in its system positions, or request itself when nothing changes."""
-    if request.headers.get("authorization", "").startswith(_SIGV4):
+    if not original or request.headers.get("authorization", "").startswith(_SIGV4):
         return request
     try:
+        # RuntimeError covers httpx.RequestNotRead / httpx2.RequestNotRead on streamed bodies.
         body = json.loads(request.content)
     except (ValueError, RuntimeError):
         return request
@@ -72,15 +75,15 @@ def _rewritten(request: httpx.Request, original: str, mutated: str) -> httpx.Req
 
 
 @contextmanager
-def _patch_send(http: ModuleType, original: str, mutated: str) -> Generator[None, None, None]:
-    """Routes every request of one HTTP library's Client.send and AsyncClient.send through _rewritten."""
+def _patch_send(http: ModuleType, rewrite: Callable[[httpx.Request], httpx.Request]) -> Generator[None, None, None]:
+    """Routes every request of one HTTP library's Client.send and AsyncClient.send through rewrite."""
     send, async_send = http.Client.send, http.AsyncClient.send
 
     def patched_send(self: httpx.Client, request: httpx.Request, **kwargs: object) -> httpx.Response:
-        return send(self, _rewritten(request, original, mutated), **kwargs)
+        return send(self, rewrite(request), **kwargs)
 
     async def patched_async_send(self: httpx.AsyncClient, request: httpx.Request, **kwargs: object) -> httpx.Response:
-        return await async_send(self, _rewritten(request, original, mutated), **kwargs)
+        return await async_send(self, rewrite(request), **kwargs)
 
     with patch.object(http.Client, "send", patched_send), patch.object(http.AsyncClient, "send", patched_async_send):
         yield
@@ -94,14 +97,18 @@ def rewrite_requests(original: object, mutated: str) -> Generator[None, None, No
     object. It patches every HTTP library of _HTTP_LIBRARIES that is installed, because an SDK accepts only the
     client class of its own library. It is a no-op when none is installed, and when there is no original text.
     """
-    if not isinstance(original, str) or original == "":
+    if not isinstance(original, str) or not original:
         yield
         return
+
+    def rewrite(request: httpx.Request) -> httpx.Request:
+        return rewrite_request(request, original, mutated)
+
     with ExitStack() as stack:
         for name in _HTTP_LIBRARIES:
             try:
                 http = importlib.import_module(name)
             except ImportError:
                 continue
-            stack.enter_context(_patch_send(http, original, mutated))
+            stack.enter_context(_patch_send(http, rewrite))
         yield

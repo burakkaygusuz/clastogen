@@ -1,39 +1,35 @@
 """Writes the Clastogen summary into pytest's terminal report."""
 
+from __future__ import annotations
+
 from collections import Counter
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
-import pytest
-
-from clastogen.models import (
-    CUSTOM_OPERATOR,
-    MIN_BASELINE_RATE,
-    NOISY_BASELINE_RATE,
-    BaselineRecord,
-    BaselineState,
-    ClastogenPluginState,
-    MutantExecution,
-    MutantStatus,
-    MutationSummary,
-    RunPlan,
-)
-from clastogen.reporting.render import STATUS_LABELS, by_status, kill_hint
-from clastogen.reporting.scoring import (
-    MERGE_NOTE,
+from clastogen.core.config import ClastogenPluginState, RunPlan
+from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary
+from clastogen.execution.trial import BODY_ERROR
+from clastogen.reporting.format import (
+    STATUS_LABELS,
     behavior_label,
-    below_threshold,
+    by_status,
     calls_line,
     coverage_line,
     exposure_line,
+    kill_hint,
     operator_line,
-    rule_line,
     score_line,
-    survivor_tests,
-    weakest_first,
 )
-from clastogen.trial import BODY_ERROR
+from clastogen.reporting.scoring import below_threshold, execution_warning, survivor_tests
+from clastogen.reporting.terminal_sections import (
+    _write_baselines,
+    _write_nothing_to_report,
+    _write_rules,
+    _write_unused,
+)
 
-_SHOWN = 10
+if TYPE_CHECKING:
+    from clastogen.reporting.terminal_sections import _TerminalReporter
 
 _STATUS_MARKUP: dict[MutantStatus, dict[str, bool]] = {
     MutantStatus.SURVIVED: {"red": True, "bold": True},
@@ -44,40 +40,6 @@ _STATUS_MARKUP: dict[MutantStatus, dict[str, bool]] = {
     MutantStatus.UNMEASURED: {"light": True},
     MutantStatus.SUPPRESSED: {"light": True},
 }
-
-
-def _write_baselines(terminalreporter: pytest.TerminalReporter, baselines: list[BaselineRecord], verbose: bool) -> None:
-    """Writes one line for all stable baselines (one per test with -v) after the full list of flaky ones."""
-    stable = [b for b in baselines if b.stable]
-    flaky = [b for b in baselines if b.state is BaselineState.UNSTABLE]
-    if flaky:
-        title = f"Flaky tests (not mutated: baseline pass rate < {MIN_BASELINE_RATE:.0%})"
-        terminalreporter.write_sep("-", title, yellow=True)
-        for b in flaky:
-            terminalreporter.write_line(
-                f"  {b.test_id}: {b.successes}/{b.runs} baseline runs passed -> {b.target}", yellow=True
-            )
-    else:
-        terminalreporter.write_sep("-")
-    if noisy := [b for b in stable if b.noisy]:
-        terminalreporter.write_line(
-            f"Noisy baselines (pass rate < {NOISY_BASELINE_RATE:.0%}): false KILLs can exceed alpha for "
-            + ", ".join(b.test_id for b in noisy),
-            yellow=True,
-        )
-    if not stable:
-        return
-    if verbose:
-        for b in stable:
-            terminalreporter.write_line(
-                f"Baseline {b.test_id}: {b.successes}/{b.runs} runs passed, p0={b.p0:.3f} -> {b.target}", light=True
-            )
-        return
-    rates = sorted({f"{b.successes}/{b.runs}": b.successes / b.runs for b in stable}.items(), key=lambda kv: kv[1])
-    passed = rates[0][0] if len(rates) == 1 else f"{rates[0][0]}-{rates[-1][0]}"
-    terminalreporter.write_line(
-        f"Baselines: {len(stable)} stable tests, {passed} runs passed (-v shows each test)", light=True
-    )
 
 
 def _test_names(executions: Sequence[MutantExecution]) -> dict[str, str]:
@@ -98,7 +60,7 @@ def _run_details(r: MutantExecution, show_target: bool, verbose: bool) -> list[s
 
 
 def _write_mutants(
-    terminalreporter: pytest.TerminalReporter, executions: Sequence[MutantExecution], summary: MutationSummary
+    terminalreporter: _TerminalReporter, executions: Sequence[MutantExecution], summary: MutationSummary
 ) -> None:
     """Prints one block per mutant in STATUS_LABELS order: status line, description and the assertion that would kill it."""
     verbose = terminalreporter.config.get_verbosity() > 0
@@ -122,48 +84,8 @@ def _write_mutants(
             terminalreporter.write_line(f"    Assert: {hint}", light=True)
 
 
-def _clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def _write_capped(terminalreporter: pytest.TerminalReporter, lines: list[str], verbose: bool) -> None:
-    shown = lines if verbose else lines[:_SHOWN]
-    for line in shown:
-        terminalreporter.write_line(f"    {line}", light=True)
-    if len(shown) < len(lines):
-        terminalreporter.write_line(f"    … and {len(lines) - len(shown)} more (-v shows all)", light=True)
-
-
-def _write_rules(terminalreporter: pytest.TerminalReporter, summary: MutationSummary, verbose: bool) -> None:
-    if summary.rules:
-        terminalreporter.write_line(f"Rules, weakest first ({MERGE_NOTE})", yellow=True)
-        _write_capped(
-            terminalreporter, [f"{rule_line(r)}  {_clip(r.rule, 60)}" for r in weakest_first(summary.rules)], verbose
-        )
-        suppressed = [
-            r for r in summary.results if r.operator_name == CUSTOM_OPERATOR and r.status == MutantStatus.SUPPRESSED
-        ]
-        if any(
-            not any(s.target == r.target and r.rule in s.rules for s in suppressed)
-            for r in summary.rules
-            if r.status == "untested"
-        ):
-            terminalreporter.write_line("    Untested: raise max_mutants, fix errors or add tests.", light=True)
-    stray = sorted({r.description for r in summary.results if r.operator_name == CUSTOM_OPERATOR and not r.rules})
-    if stray:
-        terminalreporter.write_line(
-            f"Custom mutants that match no single sentence (they run, but credit no rule): {'; '.join(stray)}",
-            yellow=True,
-        )
-    if summary.unmutated:
-        terminalreporter.write_line(
-            "Unmutated sentences (no rule keyword or number, so no rule-level mutant):", yellow=True
-        )
-        _write_capped(terminalreporter, [_clip(sentence, 100) for _, sentence in summary.unmutated], verbose)
-
-
 def _write_summary(
-    terminalreporter: pytest.TerminalReporter,
+    terminalreporter: _TerminalReporter,
     state: ClastogenPluginState,
     summary: MutationSummary,
     fail_under: float | None,
@@ -172,6 +94,8 @@ def _write_summary(
     terminalreporter.write_sep("=", "Clastogen Mutation Testing Summary", bold=True)
     _write_mutants(terminalreporter, state.executions, summary)
     _write_baselines(terminalreporter, state.baselines, verbose)
+    if warning := execution_warning(summary.results, state.executions):
+        terminalreporter.write_line(warning, yellow=True)
 
     survived = summary.counts[MutantStatus.SURVIVED]
     if survived:
@@ -221,7 +145,7 @@ def _write_summary(
     _write_rules(terminalreporter, summary, verbose)
 
 
-def write_preview(terminalreporter: pytest.TerminalReporter, plans: list[RunPlan]) -> None:
+def write_preview(terminalreporter: _TerminalReporter, plans: list[RunPlan]) -> None:
     """Writes what a run would do for the collected marked tests; nothing was executed."""
     if not plans:
         terminalreporter.write_line("Clastogen: No @pytest.mark.clastogen tests collected.")
@@ -234,43 +158,13 @@ def write_preview(terminalreporter: pytest.TerminalReporter, plans: list[RunPlan
         bold=True,
     )
     terminalreporter.write_line(
-        f"At most {sum(p.calls for p in plans)} test calls (worst case: every mutant runs to max_steps)", light=True
+        f"At most {sum(p.calls for p in plans)} test calls in addition to the original tests.", light=True
     )
+    terminalreporter.write_line("For cost estimates, include every model request each test makes.")
     terminalreporter.write_sep("=", bold=True)
 
 
-def _write_unused(terminalreporter: pytest.TerminalReporter, state: ClastogenPluginState) -> None:
-    """Warns about suppressions and custom mutants that matched nothing in this run."""
-    if state.marked_tests_count == 0:
-        return
-    unused = sorted(state.suppressed_mutants - {e.mutant_id for e in state.executions})
-    if unused:
-        terminalreporter.write_line(
-            f"Suppressions matching no mutant in this run: {', '.join(unused)} (stale ID, or filtered out)", yellow=True
-        )
-    unused_targets = sorted({c.target for c in state.custom_mutants} - state.measured_targets)
-    if unused_targets:
-        terminalreporter.write_line(
-            f"Custom mutants for targets no test measured in this run: {', '.join(unused_targets)} (no marked test, or filtered out)",
-            yellow=True,
-        )
-
-
-def _write_nothing_to_report(terminalreporter: pytest.TerminalReporter, state: ClastogenPluginState) -> None:
-    config = terminalreporter.config
-    if state.marked_tests_count == 0:
-        terminalreporter.write_line("Clastogen: No @pytest.mark.clastogen tests executed.")
-        return
-    if state.oracle:
-        hint = " Probes labelled mutants, but no suite test measured them."
-    elif config.getoption("--clastogen-oracle", False):
-        hint = ""
-    else:
-        hint = " Tests with oracle_samples are probes and run only with --clastogen-oracle."
-    terminalreporter.write_line(f"Clastogen: 0 mutants generated across marked tests (check prompt constraints).{hint}")
-
-
-def write(terminalreporter: pytest.TerminalReporter, state: ClastogenPluginState, summary: MutationSummary) -> None:
+def write(terminalreporter: _TerminalReporter, state: ClastogenPluginState, summary: MutationSummary) -> None:
     """Writes the summary of a --clastogen session, or the reason there is none."""
     fail_under = terminalreporter.config.getoption("--clastogen-fail-under", None)
     if summary.total == 0 and all(b.stable for b in state.baselines):
