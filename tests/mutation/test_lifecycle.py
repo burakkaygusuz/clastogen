@@ -33,13 +33,13 @@ def test_partial_setup_and_inner_failure_restore_both_http_clients_and_target() 
             inject_prompt(f"{__name__}:FROZEN.prompt", "inner"),
         ):
             pytest.fail("partial setup reached the body")
-        assert (httpx.Client.send, httpx.AsyncClient.send) == outer
+        assert outer == (httpx.Client.send, httpx.AsyncClient.send)
         with pytest.raises(RuntimeError, match="body"), inject_prompt(f"{__name__}:PROMPT", "inner"):
             raise RuntimeError("body")
         assert PROMPT == "outer"
-        assert (httpx.Client.send, httpx.AsyncClient.send) == outer
+        assert outer == (httpx.Client.send, httpx.AsyncClient.send)
     assert PROMPT is original
-    assert (httpx.Client.send, httpx.AsyncClient.send) == send
+    assert send == (httpx.Client.send, httpx.AsyncClient.send)
 
 
 @given(st.sampled_from(["`", "~"]), st.integers(3, 12), st.integers(0, 5))

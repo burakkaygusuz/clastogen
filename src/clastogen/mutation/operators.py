@@ -34,14 +34,16 @@ NEGATION_REPLACEMENTS: ReplacementTable = _word_table(
     (r"avoid", "prefer"),
 )
 
+_SHOULD_NOT = "should not"
+
 WEAKENING_REPLACEMENTS: ReplacementTable = _word_table(
-    (r"must not", "should not"),
+    (r"must not", _SHOULD_NOT),
     (r"mustn['\u2019]t", "shouldn't"),
     (r"never", "rarely"),
     (r"always", "usually"),
     (r"must", "should"),
-    (r"shall not", "should not"),
-    (r"cannot", "should not"),
+    (r"shall not", _SHOULD_NOT),
+    (r"cannot", _SHOULD_NOT),
     (r"can['\u2019]t", "shouldn't"),
     (r"required", "recommended"),
     (r"requires", "recommends"),

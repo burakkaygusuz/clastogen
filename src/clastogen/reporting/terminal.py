@@ -84,19 +84,7 @@ def _write_mutants(
             terminalreporter.write_line(f"    Assert: {hint}", light=True)
 
 
-def _write_summary(
-    terminalreporter: _TerminalReporter,
-    state: ClastogenPluginState,
-    summary: MutationSummary,
-    fail_under: float | None,
-) -> None:
-    verbose = terminalreporter.config.get_verbosity() > 0
-    terminalreporter.write_sep("=", "Clastogen Mutation Testing Summary", bold=True)
-    _write_mutants(terminalreporter, state.executions, summary)
-    _write_baselines(terminalreporter, state.baselines, verbose)
-    if warning := execution_warning(summary.results, state.executions):
-        terminalreporter.write_line(warning, yellow=True)
-
+def _write_outcome_notes(terminalreporter: _TerminalReporter, summary: MutationSummary) -> None:
     survived = summary.counts[MutantStatus.SURVIVED]
     if survived:
         terminalreporter.write_line(f"{survived} survived: your tests still pass with these prompt faults.", red=True)
@@ -128,6 +116,21 @@ def _write_summary(
             "catch it and call pytest.fail so the run counts as failed.",
             yellow=True,
         )
+
+
+def _write_summary(
+    terminalreporter: _TerminalReporter,
+    state: ClastogenPluginState,
+    summary: MutationSummary,
+    fail_under: float | None,
+) -> None:
+    verbose = terminalreporter.config.get_verbosity() > 0
+    terminalreporter.write_sep("=", "Clastogen Mutation Testing Summary", bold=True)
+    _write_mutants(terminalreporter, state.executions, summary)
+    _write_baselines(terminalreporter, state.baselines, verbose)
+    if warning := execution_warning(summary.results, state.executions):
+        terminalreporter.write_line(warning, yellow=True)
+    _write_outcome_notes(terminalreporter, summary)
 
     if fail_under is None:
         ok = None if summary.score is None else not below_threshold(summary, 100.0)

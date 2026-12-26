@@ -93,17 +93,20 @@ def test_invalid_custom_mutants_raise_with_context() -> None:
         ("Asla bir şey", "Belki", "exactly once"),
         ("Kibar ol", "Kibar ol", "changes nothing"),
     ):
+        custom = [CustomMutant("T", original, mutated, "d")]
         with pytest.raises(ValueError, match=match) as err:
-            _gen(TURKISH, [CustomMutant("T", original, mutated, "d")])
+            _gen(TURKISH, custom)
         assert original in str(err.value)
 
     twice = "Kibar ol.\nHer zaman kibar ol."
     in_example = "Kibar ol ve nazik konuş.\n<example>Kibar ol ve nazik konuş.</example>"
     for prompt, original in ((twice, "ibar ol"), (in_example, "nazik konuş"), (twice, "ol")):
+        custom = [CustomMutant("T", original, "x", "d")]
         with pytest.raises(ValueError, match=r"exactly once.*found 2"):
-            _gen(prompt, [CustomMutant("T", original, "x", "d")])
+            _gen(prompt, custom)
+    missing = [CustomMutant("T", "kaba ol", "x", "d")]
     with pytest.raises(ValueError, match=r"found 0.*NFC"):
-        _gen(twice, [CustomMutant("T", "kaba ol", "x", "d")])
+        _gen(twice, missing)
 
 
 def test_coverage_and_rule_crediting() -> None:

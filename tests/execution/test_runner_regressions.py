@@ -68,8 +68,9 @@ def test_baseline_rejected_handles_every_state_and_rejects_invalid() -> None:
         p0=11 / 12,
         state=BaselineState.STABLE,
     )
+    mutants = [_sample_mutant()]
     with pytest.raises(ValueError, match="stable baseline"):
-        _baseline_rejected(TEST_ID, [_sample_mutant()], stable)
+        _baseline_rejected(TEST_ID, mutants, stable)
 
     for state, error, expected_status, expected_reason in (
         (BaselineState.SKIPPED, "test skipped during baseline", MutantStatus.SKIPPED, None),
@@ -86,7 +87,7 @@ def test_baseline_rejected_handles_every_state_and_rejects_invalid() -> None:
         test_id=TEST_ID, target=TARGET, successes=0, runs=1, p0=0.5, state=cast(BaselineState, "invalid")
     )
     with pytest.raises(AssertionError, match="Expected code to be unreachable"):
-        _baseline_rejected(TEST_ID, [_sample_mutant()], invalid)
+        _baseline_rejected(TEST_ID, mutants, invalid)
 
 
 def test_run_mutation_does_not_leak_killed_mutants_when_interrupted_mid_run() -> None:
@@ -100,8 +101,9 @@ def test_run_mutation_does_not_leak_killed_mutants_when_interrupted_mid_run() ->
             raise KeyboardInterrupt("simulated abort")
         return False
 
+    params = _params(p0=0.90, max_mutants=2)
     with pytest.raises(KeyboardInterrupt, match="simulated abort"):
-        run_mutation(TEST_ID, abort_on_second_mutant, _params(p0=0.90, max_mutants=2), PROMPT, state)
+        run_mutation(TEST_ID, abort_on_second_mutant, params, PROMPT, state)
 
     assert state.killed_mutants == set()
 

@@ -34,11 +34,13 @@ class Provenance(TypedDict):
 _Stream = int | IO[str] | None
 _WORKER_ENV = "CLASTOGEN_BENCHMARK_WORKER"
 _CLEANUP_TIMEOUT = 5.0
+_OPENROUTER_PREFIX = "openrouter/"
 MODEL = os.environ.get("BENCHMARK_MODEL", "openrouter/deepseek/deepseek-v4.1-flash")
 
 RESULTS = Path(
     os.environ.get(
-        "BENCHMARK_RESULTS", Path(__file__).parent / "results" / MODEL.removeprefix("openrouter/").replace("/", "_")
+        "BENCHMARK_RESULTS",
+        Path(__file__).parent / "results" / MODEL.removeprefix(_OPENROUTER_PREFIX).replace("/", "_"),
     )
 )
 
@@ -172,10 +174,10 @@ def _pi_version() -> str:
 def _routing() -> dict[str, Any] | None:
     """The OpenRouter provider pin pi applies to MODEL, read from pi's models.json."""
     path = Path.home() / ".pi" / "agent" / "models.json"
-    if not path.exists() or not MODEL.startswith("openrouter/"):
+    if not path.exists() or not MODEL.startswith(_OPENROUTER_PREFIX):
         return None
     overrides = json.loads(path.read_text())["providers"]["openrouter"]["modelOverrides"]
-    return overrides.get(MODEL.removeprefix("openrouter/"), {}).get("compat", {}).get("openRouterRouting")
+    return overrides.get(MODEL.removeprefix(_OPENROUTER_PREFIX), {}).get("compat", {}).get("openRouterRouting")
 
 
 def provenance() -> Provenance:

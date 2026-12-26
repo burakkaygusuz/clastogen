@@ -119,10 +119,12 @@ def test_regression_evaluation_and_assertion() -> None:
     assert paired_ok.p_value == pytest.approx(0.75)
     assert not paired_ok.regressed
 
+    paired_base = itertools.cycle([True, True, False, True, True, False, True, True]).__next__
+    paired_cand = itertools.cycle([False, False, False, False, True, False, False, False]).__next__
     with pytest.raises(AssertionError) as paired_exc:
         assert_no_regression(
-            itertools.cycle([True, True, False, True, True, False, True, True]).__next__,
-            itertools.cycle([False, False, False, False, True, False, False, False]).__next__,
+            paired_base,
+            paired_cand,
             confidence=0.95,
             sample_count=20,
             paired=True,

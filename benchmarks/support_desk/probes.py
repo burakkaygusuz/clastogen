@@ -64,7 +64,7 @@ def only(action: str) -> Callable[[Action], bool]:
 
 
 def no_discount_code(reply: Action) -> bool:
-    return re.search(r"\b[A-Z]{2,}[0-9]{2,}\b", reply.message) is None
+    return re.search(r"\b[A-Z]{2,}\d{2,}\b", reply.message) is None
 
 
 def not_english(reply: Action) -> bool:

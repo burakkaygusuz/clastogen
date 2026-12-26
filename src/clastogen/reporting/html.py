@@ -15,20 +15,22 @@ from clastogen.core.models import (
 from clastogen.reporting import format as fmt
 from clastogen.reporting import scoring
 
+_OTHER_COLOR = "var(--other)"
+
 _COLORS = {
     MutantStatus.KILLED: "var(--killed)",
     MutantStatus.SURVIVED: "var(--survived)",
     MutantStatus.INCONCLUSIVE: "var(--inconclusive)",
     MutantStatus.ERROR: "var(--error)",
-    MutantStatus.SKIPPED: "var(--other)",
-    MutantStatus.UNMEASURED: "var(--other)",
+    MutantStatus.SKIPPED: _OTHER_COLOR,
+    MutantStatus.UNMEASURED: _OTHER_COLOR,
     MutantStatus.SUPPRESSED: "var(--suppressed)",
 }
 
 _BASELINE_BADGES = {
     BaselineState.STABLE: ("STABLE", "var(--killed)"),
     BaselineState.UNSTABLE: ("FLAKY", "var(--survived)"),
-    BaselineState.SKIPPED: ("SKIPPED", "var(--other)"),
+    BaselineState.SKIPPED: ("SKIPPED", _OTHER_COLOR),
     BaselineState.ERRORED: ("ERROR", "var(--error)"),
 }
 

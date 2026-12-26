@@ -49,6 +49,39 @@ def _scan_markdown(prompt: str) -> tuple[list[tuple[int, int, str]], list[tuple[
     return headings, fenced_spans
 
 
+def _advance_span(fenced_spans: list[tuple[int, int]], span_idx: int, pos: int) -> tuple[int, bool]:
+    while span_idx < len(fenced_spans) and fenced_spans[span_idx][1] <= pos:
+        span_idx += 1
+    in_fence = span_idx < len(fenced_spans) and fenced_spans[span_idx][0] <= pos
+    return span_idx, in_fence
+
+
+def _pop_xml_block(
+    close_name: str,
+    end: int,
+    open_tags: list[tuple[str, int]],
+    has_example: list[bool],
+    stack_index: dict[str, list[int]],
+) -> Block | None:
+    positions = stack_index.get(close_name)
+    if not positions:
+        return None
+    i = positions[-1]
+    name, start = open_tags[i]
+    nested_example = any(has_example[i:])
+    for dropped, _ in open_tags[i:]:
+        stack_index[dropped].pop()
+    del open_tags[i:]
+    del has_example[i:]
+    is_example = _is_example_tag(name)
+    if i > 0 and (is_example or nested_example):
+        has_example[i - 1] = True
+    if is_example and nested_example:
+        return None
+    kind: Literal["section", "example"] = "example" if is_example else "section"
+    return Block(kind, start, end, f"<{name}>")
+
+
 def _xml_blocks(prompt: str, fenced_spans: list[tuple[int, int]]) -> list[Block]:
     """Pairs XML tags with a stack, skipping tags inside fenced code blocks."""
     blocks: list[Block] = []
@@ -57,31 +90,16 @@ def _xml_blocks(prompt: str, fenced_spans: list[tuple[int, int]]) -> list[Block]
     stack_index: dict[str, list[int]] = {}
     span_idx = 0
     for m in _XML_TAG.finditer(prompt):
-        while span_idx < len(fenced_spans) and fenced_spans[span_idx][1] <= m.start():
-            span_idx += 1
-        if span_idx < len(fenced_spans) and fenced_spans[span_idx][0] <= m.start():
+        span_idx, in_fence = _advance_span(fenced_spans, span_idx, m.start())
+        if in_fence:
             continue
         if m[1]:
-            if m[0].endswith("/>"):
-                continue
-            stack_index.setdefault(m[1], []).append(len(open_tags))
-            open_tags.append((m[1], m.start()))
-            has_example.append(False)
-            continue
-        if not stack_index.get(m[2]):
-            continue
-        i = stack_index[m[2]][-1]
-        name, start = open_tags[i]
-        nested_example = any(has_example[i:])
-        for dropped, _ in open_tags[i:]:
-            stack_index[dropped].pop()
-        del open_tags[i:]
-        del has_example[i:]
-        is_example = _is_example_tag(name)
-        if not (is_example and nested_example):
-            blocks.append(Block("example" if is_example else "section", start, m.end(), f"<{name}>"))
-        if i > 0 and (is_example or nested_example):
-            has_example[i - 1] = True
+            if not m[0].endswith("/>"):
+                stack_index.setdefault(m[1], []).append(len(open_tags))
+                open_tags.append((m[1], m.start()))
+                has_example.append(False)
+        elif block := _pop_xml_block(m[2], m.end(), open_tags, has_example, stack_index):
+            blocks.append(block)
     return blocks
 
 
