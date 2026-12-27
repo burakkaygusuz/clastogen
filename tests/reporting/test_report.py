@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from clastogen.core.models import BaselineRecord, BaselineState, MutantExecution, MutantStatus, OracleRecord
+from clastogen.core.models import BaselineRecord, BaselineState, MutantExecution, MutantStatus, OracleRecord, ProbeGap
 from clastogen.reporting.html import render_html
 from clastogen.reporting.render import render_json, render_markdown
 from clastogen.reporting.scoring import summarize
@@ -86,6 +86,10 @@ def test_reports_show_operator_rates_constraints_behavior_and_warnings() -> None
         executions,
         [("app:PROMPT", "rule"), ("app:PROMPT", "never <b>shared</b>")],
         oracle=[OracleRecord("m1", "changed"), OracleRecord("m2", "suspected")],
+        probe_gaps=[
+            ProbeGap(test_id="t.py::test_<p>", target="app:PROMPT", mutant_ids=ids, reason="test skipped")
+            for ids in (("m1",), ("m2",), ("m2",))
+        ],
     )
 
     html = render_html(summary, executions, [])
@@ -96,6 +100,8 @@ def test_reports_show_operator_rates_constraints_behavior_and_warnings() -> None
         assert "1 mutant(s) had errors in other tests." in out
     assert "<li><code>never &lt;b&gt;shared&lt;/b&gt;</code> untested: no measured mutant</li>" in html
     assert "| ` never <b>shared</b> ` | ` untested: no measured mutant ` |" in md
+    assert "Probe test_&lt;p&gt; did not measure 2 mutant(s): test skipped" in html
+    assert "` Probe test_<p> did not measure 2 mutant(s): test skipped `" in md
     assert "mutant m1 (behavior changed)" in md
     assert "mutant m2 (behavior suspected)" in md
     assert "<em>behavior changed</em>" in html

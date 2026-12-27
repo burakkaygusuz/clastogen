@@ -15,6 +15,7 @@ from clastogen.reporting.format import (
     exposure_line,
     kill_hint,
     operator_line,
+    probe_gap_lines,
     rule_line,
     score_line,
     tests_shown,
@@ -59,7 +60,8 @@ def render_markdown(
         lines += ["", warning]
     if (calls := calls_line(summary)) is not None:
         lines += ["", calls]
-    for line in (exposure_line(summary), operator_line(summary), coverage_line(summary)):
+    gaps = map(_code, probe_gap_lines(summary))
+    for line in (exposure_line(summary), operator_line(summary), coverage_line(summary), *gaps):
         if line is not None:
             lines += ["", line]
     if summary.rules:
@@ -80,7 +82,8 @@ def render_markdown(
 def render_json(
     summary: MutationSummary, executions: Sequence[MutantExecution], baselines: Sequence[BaselineRecord]
 ) -> str:
-    """Renders the structured JSON report; the behavior section is present only when a probe ran."""
+    """Renders the structured JSON report; the behavior section is present only when a probe labelled a mutant,
+    and unmeasured_probes only when a probe could not."""
     report = {
         "mutation_score": summary.score,
         "mutation_score_ci95": score_interval(summary),
@@ -108,4 +111,6 @@ def render_json(
     }
     if (e := exposure(summary)) is not None:
         report["behavior"] = {**e, "labels": summary.behavior}
+    if summary.probe_gaps:
+        report["unmeasured_probes"] = [asdict(g) for g in summary.probe_gaps]
     return json.dumps(report, indent=2)

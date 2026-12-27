@@ -140,7 +140,7 @@ def _baseline_rejected(test_id: str, mutants: Sequence[Mutant], baseline: Baseli
     """Records the mutants a broken or flaky baseline left unmeasured, so a kill by another test takes precedence."""
     match baseline.state:
         case BaselineState.SKIPPED:
-            status, reason = MutantStatus.SKIPPED, None
+            status, reason = MutantStatus.SKIPPED, baseline.error
         case BaselineState.ERRORED:
             status, reason = MutantStatus.ERROR, f"baseline: {baseline.error}"
         case BaselineState.UNSTABLE:

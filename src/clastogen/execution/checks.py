@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.exceptions import TrialError, TrialSkipped
@@ -18,6 +18,7 @@ from clastogen.core.models import (
     MutantExecution,
     MutantStatus,
     OracleRecord,
+    ProbeGap,
 )
 from clastogen.mutation.injection import inject_prompt
 from clastogen.mutation.mutator import PromptMutator
@@ -134,15 +135,15 @@ def _apply_canary(
     ]
 
 
-def _count_passes(test_id: str, trial: Callable[[], bool], samples: int, mutant: Mutant | None = None) -> int | None:
-    """Count probe passes. A skipped or failed trial invalidates the sample."""
+def _count_passes(trial: Callable[[], bool], samples: int, mutant: Mutant | None = None) -> int | str:
+    """Counts probe passes, or returns the reason why a skipped or failed trial invalidates the sample."""
     try:
         with inject_prompt(mutant.target_symbol, mutant.mutated_prompt) if mutant else nullcontext():
             return sum(trial() for _ in range(samples))
-    except (TrialSkipped, TrialError) as exc:
-        where = f" on mutant [{mutant.id}]" if mutant else ""
-        logger.warning("Probe '%s' not measured%s: %s", test_id, where, exc)
-        return None
+    except TrialSkipped:
+        return "test skipped"
+    except TrialError as exc:
+        return str(exc)
 
 
 def _label(baseline_passes: int, candidate_passes: int, samples: int, params: ClastogenParams) -> Behavior:
@@ -156,6 +157,14 @@ def _label(baseline_passes: int, candidate_passes: int, samples: int, params: Cl
     return "no_change_found"
 
 
+@dataclass(frozen=True, kw_only=True)
+class ProbeRun:
+    """What run_oracle found for one probe: each unsuppressed mutant is in exactly one label or gap."""
+
+    labels: list[OracleRecord] = field(default_factory=list)
+    gaps: list[ProbeGap] = field(default_factory=list)
+
+
 def run_oracle(
     test_id: str,
     trial: Callable[[], bool],
@@ -163,34 +172,39 @@ def run_oracle(
     samples: int,
     prompt_text: str,
     state: ClastogenPluginState,
-) -> list[OracleRecord]:
-    """Runs a probe on the original prompt and on every unsuppressed mutant; a mutant it cannot measure gets no record.
+) -> ProbeRun:
+    """Runs a probe on the original prompt and on every unsuppressed mutant; a mutant it cannot measure goes to a gap.
 
     Mutants another test already killed are labelled too, and every probe is judged alone at its own alpha, so adding
     a probe never lowers a label. A drop the test is too weak to call is suspected, not unchanged.
     """
     mutants = PromptMutator(params.target, state.custom_mutants).generate_mutants(prompt_text, params.max_mutants)
     mutants = [m for m in mutants if m.id not in state.suppressed_mutants]
-    if not mutants:
-        return []
-    if not state.budget.fits(2 * samples):
-        logger.warning("Probe '%s' not measured: %s", test_id, BUDGET_EXHAUSTED)
-        return []
-    trial = state.budget.wrap(trial)
-    baseline_passes = _count_passes(test_id, trial, samples)
-    if baseline_passes is None:
-        return []
-    if baseline_passes / samples < MIN_BASELINE_RATE:
-        logger.warning("Probe '%s' is flaky (%d/%d passed), not measured.", test_id, baseline_passes, samples)
-        return []
+    run = ProbeRun()
 
-    records: list[OracleRecord] = []
+    def miss(missed: Sequence[Mutant], reason: str) -> ProbeRun:
+        logger.warning("Probe '%s' did not measure %d mutant(s): %s", test_id, len(missed), reason)
+        ids = tuple(m.id for m in missed)
+        run.gaps.append(ProbeGap(test_id=test_id, target=params.target, mutant_ids=ids, reason=reason))
+        return run
+
+    if not mutants:
+        return run
+    if not state.budget.fits(2 * samples):
+        return miss(mutants, BUDGET_EXHAUSTED)
+    trial = state.budget.wrap(trial)
+    baseline = _count_passes(trial, samples)
+    if isinstance(baseline, str):
+        return miss(mutants, f"original prompt: {baseline}")
+    if baseline / samples < MIN_BASELINE_RATE:
+        return miss(mutants, f"original prompt: flaky, {baseline}/{samples} passed")
+
     for i, mutant in enumerate(mutants):
         if not state.budget.fits(samples):
-            logger.warning(
-                "Probe '%s' stopped with %d mutant(s) unmeasured: %s", test_id, len(mutants) - i, BUDGET_EXHAUSTED
-            )
-            break
-        if (candidate := _count_passes(test_id, trial, samples, mutant)) is not None:
-            records.append(OracleRecord(mutant.id, _label(baseline_passes, candidate, samples, params)))
-    return records
+            return miss(mutants[i:], BUDGET_EXHAUSTED)
+        candidate = _count_passes(trial, samples, mutant)
+        if isinstance(candidate, str):
+            miss([mutant], candidate)
+        else:
+            run.labels.append(OracleRecord(mutant.id, _label(baseline, candidate, samples, params)))
+    return run

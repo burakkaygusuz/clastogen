@@ -13,6 +13,7 @@ from clastogen.core.models import (
     MutantExecution,
     MutationSummary,
     OracleRecord,
+    ProbeGap,
 )
 from clastogen.stats.regression import fisher_min_p_value
 from clastogen.stats.types import check_error_rates, check_int, check_unit
@@ -66,6 +67,7 @@ class ClastogenPluginState:
     executions: list[MutantExecution] = field(default_factory=list)
     baselines: list[BaselineRecord] = field(default_factory=list)
     oracle: list[OracleRecord] = field(default_factory=list)
+    probe_gaps: list[ProbeGap] = field(default_factory=list)
     summary: MutationSummary | None = None
     constraints: set[tuple[str, str]] = field(default_factory=set)
     unmutated: set[tuple[str, str]] = field(default_factory=set)

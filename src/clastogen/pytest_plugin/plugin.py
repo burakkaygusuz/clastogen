@@ -112,8 +112,8 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, None, None]:
             targets=[params.target],
         )
     elif item.config.getoption("--clastogen-oracle", False):
-        oracle = run_oracle(item.nodeid, trial, params, params.oracle_samples, prompt_text, state)
-        records = Records(oracle=oracle, targets=[params.target])
+        probe = run_oracle(item.nodeid, trial, params, params.oracle_samples, prompt_text, state)
+        records = Records(oracle=probe.labels, probe_gaps=probe.gaps, targets=[params.target])
     else:
         # Still record that a marked probe ran so terminal summary emits the --clastogen-oracle hint.
         records = Records()
@@ -206,7 +206,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         return
     state.baselines.sort(key=lambda b: b.test_id)
     state.executions.sort(key=lambda r: (r.mutant_id, r.test_id))
-    summary = summarize(state.executions, state.constraints, state.oracle, state.unmutated, state.tests)
+    summary = summarize(
+        state.executions, state.constraints, state.oracle, state.unmutated, state.tests, state.probe_gaps
+    )
     state.summary = summary
 
     problems: list[str] = []

@@ -1,5 +1,6 @@
 """Shared display labels and one-line formatters used across report formats."""
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import NamedTuple, assert_never
 
@@ -99,6 +100,17 @@ def exposure_line(summary: MutationSummary) -> str | None:
         f"{e['unlabelled']} unlabelled (no probe measured them); "
         f"suspected: {e['suspected']} (a drop of delta is not ruled out)"
     )
+
+
+def probe_gap_lines(summary: MutationSummary) -> list[str]:
+    """Returns one line per probe and reason for the mutants that the probe could not measure."""
+    missed: Counter[tuple[str, str]] = Counter()
+    for gap in summary.probe_gaps:
+        missed[gap.test_id, gap.reason] += len(gap.mutant_ids)
+    return [
+        f"Probe {test_id.split('::')[-1]} did not measure {n} mutant(s): {reason}"
+        for (test_id, reason), n in missed.items()
+    ]
 
 
 def operator_line(summary: MutationSummary) -> str | None:

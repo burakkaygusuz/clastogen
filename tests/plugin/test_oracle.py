@@ -115,8 +115,12 @@ _n = itertools.count(1)
 def test_flaky_probe():
     assert next(_n) % 2
 """
-    _, data = _run(pytester, "test_flaky", WEAK, flaky)
+    stdout, data = _run(pytester, "test_flaky", WEAK, flaky)
     check.is_not_in("behavior", data)
+    check.is_in("Probe test_flaky_probe did not measure 2 mutant(s): original prompt: flaky, 10/20 passed", stdout)
+    (gap,) = data["unmeasured_probes"]
+    check.equal(gap["test_id"], "test_flaky.py::test_flaky_probe")
+    check.equal(sorted(gap["mutant_ids"]), sorted(r["mutant_id"] for r in data["results"]))
 
 
 def test_probe_records_survive_parallel_workers(pytester: pytest.Pytester, subprocess_env: None) -> None:
@@ -128,6 +132,13 @@ def test_probe_records_survive_parallel_workers(pytester: pytest.Pytester, subpr
     assert "INTERNALERROR" not in result.stdout.str() + result.stderr.str()
     behavior = json.loads(json_out.read_text(encoding="utf-8"))["behavior"]
     check.equal((behavior["blind_spots"], behavior["no_change_found"]), (1, 1))
+
+
+def test_probe_gaps_survive_parallel_workers(pytester: pytest.Pytester, subprocess_env: None) -> None:
+    skipping = PROBE.replace("    assert", "    if '$50.' not in agent.PROMPT: pytest.skip('no')\n    assert")
+    pytester.makepyfile(agent=AGENT, test_a="import pytest, agent\n" + WEAK, test_b="import pytest, agent\n" + skipping)
+    result = pytester.runpytest_subprocess("--clastogen", "--clastogen-oracle", "-n", "2", "--dist", "loadfile")
+    check.is_in("Probe test_refund_probe did not measure", result.stdout.str())
 
 
 def test_probe_errors_and_skips_leave_probe_unmeasured_or_mutant_unlabelled(pytester: pytest.Pytester) -> None:
@@ -157,3 +168,4 @@ def test_troubled_probe():
         check.is_in("2 passed", stdout, trouble)
         check.equal(len(data["behavior"]["labels"]), 1, trouble)
         check.equal(data["behavior"]["unlabelled"], 1, trouble)
+        check.is_in("Probe test_troubled_probe did not measure 1 mutant(s)", stdout, trouble)

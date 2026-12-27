@@ -6,6 +6,7 @@ from clastogen.core.models import (
     ErrorKind,
     MutantExecution,
     MutantStatus,
+    ProbeGap,
 )
 from clastogen.pytest_plugin.records import Records
 
@@ -32,7 +33,8 @@ def test_payload_restores_record_types() -> None:
         state=BaselineState.ERRORED,
         error_kind=ErrorKind.INJECTION,
     )
-    sent = Records(executions=[execution], baselines=[baseline])
+    gap = ProbeGap(test_id="t", target="a:P", mutant_ids=("m",), reason="why")
+    sent = Records(executions=[execution], baselines=[baseline], probe_gaps=[gap])
     received = Records.from_payload(sent.to_payload())
     assert received == sent
     assert received.executions[0].error_kind is ErrorKind.TEST_BODY

@@ -8,7 +8,7 @@ import pytest
 
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.exceptions import TrialError, TrialSkipped
-from clastogen.core.models import CANARY_RUNS, BaselineState, ErrorKind, MutantStatus
+from clastogen.core.models import BUDGET_EXHAUSTED, CANARY_RUNS, BaselineState, ErrorKind, MutantStatus
 from clastogen.execution.checks import _canary_passes, measure_baseline, run_oracle
 from clastogen.execution.runner import run_mutation
 from clastogen.reporting.html import _baselines_table
@@ -123,7 +123,7 @@ def test_httpx_hook_reaches_a_prompt_copied_at_import_time() -> None:
 def test_run_mutation_handles_broken_skipped_and_trial_errors() -> None:
     for trial, p0, expected in (
         (_raising(TrialError(ErrorKind.TEST_BODY, "boom")), None, (MutantStatus.ERROR, "baseline: boom")),
-        (_raising(TrialSkipped()), None, (MutantStatus.SKIPPED, None)),
+        (_raising(TrialSkipped()), None, (MutantStatus.SKIPPED, "test skipped during baseline")),
         (_raising(TrialError(ErrorKind.TEST_BODY, "boom")), 0.9, (MutantStatus.ERROR, "boom")),
     ):
         executions = run_mutation(TEST_ID, trial, _params(p0=p0), PROMPT, ClastogenPluginState()).executions
@@ -146,37 +146,35 @@ def test_run_mutation_marks_suppressed_mutants_without_running_them() -> None:
     assert {(e.mutant_id, e.status) for e in executions} == {(i, MutantStatus.SUPPRESSED) for i in ids}
 
 
-def test_oracle_labels_suppressed_budget_and_broken_probes() -> None:
-    records = run_oracle(TEST_ID, _guard, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState())
-    assert records
-    assert {r.label for r in records} == {"changed"}
+def test_oracle_puts_each_unsuppressed_mutant_in_one_label_or_gap() -> None:
+    params = _params(oracle_samples=10)
+    labelled = run_oracle(TEST_ID, _guard, params, 10, PROMPT, ClastogenPluginState())
+    assert labelled.labels
+    assert {r.label for r in labelled.labels} == {"changed"}
+    assert labelled.gaps == []
 
-    # All mutants suppressed -> returns empty list without running trials.
-    all_ids = {r.mutant_id for r in records}
-    suppressed_state = ClastogenPluginState(suppressed_mutants=all_ids)
-    assert (
-        run_oracle(
-            TEST_ID,
-            _raising(TrialError(ErrorKind.TEST_BODY, "never run")),
-            _params(oracle_samples=10),
-            10,
-            PROMPT,
-            suppressed_state,
-        )
-        == []
-    )
+    ids = [r.mutant_id for r in labelled.labels]
+    never_run = _raising(TrialError(ErrorKind.TEST_BODY, "never run"))
+    suppressed = run_oracle(TEST_ID, never_run, params, 10, PROMPT, ClastogenPluginState(suppressed_mutants=set(ids)))
+    assert (suppressed.labels, suppressed.gaps) == ([], [])
 
-    assert (
-        run_oracle(TEST_ID, _guard, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState(budget=TrialBudget(9)))
-        == []
-    )
+    def broken_on_mutants() -> bool:
+        if "never" not in PROMPT:
+            raise TrialSkipped
+        return True
 
-    for label, trial in (
-        ("skipped", _raising(TrialSkipped())),
-        ("error", _raising(TrialError(ErrorKind.TEST_BODY, "boom"))),
-        ("flaky", lambda: False),
+    for trial, limit, reasons in (
+        (_guard, 9, {BUDGET_EXHAUSTED}),
+        (_guard, 20, {BUDGET_EXHAUSTED}),
+        (_raising(TrialSkipped()), None, {"original prompt: test skipped"}),
+        (_raising(TrialError(ErrorKind.TEST_BODY, "boom")), None, {"original prompt: boom"}),
+        (lambda: False, None, {"original prompt: flaky, 0/10 passed"}),
+        (broken_on_mutants, None, {"test skipped"}),
     ):
-        assert run_oracle(TEST_ID, trial, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState()) == [], label
+        run = run_oracle(TEST_ID, trial, params, 10, PROMPT, ClastogenPluginState(budget=TrialBudget(limit)))
+        found = [r.mutant_id for r in run.labels] + [m for g in run.gaps for m in g.mutant_ids]
+        assert sorted(found) == sorted(ids), reasons
+        assert {g.reason for g in run.gaps} == reasons
 
 
 def test_budget_charges_an_interrupted_trial_and_blocks_the_next_call() -> None:
@@ -230,7 +228,7 @@ def test_probe_budget_spends_one_complete_baseline_and_one_complete_candidate() 
         prompts.append(PROMPT)
         return original == PROMPT
 
-    (record,) = run_oracle("test", trial, params, 10, original, state)
+    (record,) = run_oracle("test", trial, params, 10, original, state).labels
 
     assert record.label == "changed"
     assert len(prompts) == 20

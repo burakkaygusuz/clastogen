@@ -198,11 +198,8 @@ def _baselines_table(baselines: Sequence[BaselineRecord]) -> str:
 
 
 def _coverage(summary: MutationSummary) -> str:
-    lines = [
-        escape(line)
-        for line in (fmt.exposure_line(summary), fmt.operator_line(summary), fmt.coverage_line(summary))
-        if line is not None
-    ]
+    counts = (fmt.exposure_line(summary), fmt.operator_line(summary), fmt.coverage_line(summary))
+    lines = [escape(line) for line in (*counts, *fmt.probe_gap_lines(summary)) if line is not None]
     html = f'<p class="note">{"<br>".join(lines)}</p>' if lines else ""
     if summary.rules:
         items = "".join(

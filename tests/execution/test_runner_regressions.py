@@ -81,7 +81,7 @@ def test_baseline_rejected_handles_every_state_and_rejects_invalid() -> None:
         _baseline_rejected(TEST_ID, mutants, stable)
 
     for state, error, expected_status, expected_reason in (
-        (BaselineState.SKIPPED, "test skipped during baseline", MutantStatus.SKIPPED, None),
+        (BaselineState.SKIPPED, "test skipped during baseline", MutantStatus.SKIPPED, "test skipped during baseline"),
         (BaselineState.ERRORED, "boom", MutantStatus.ERROR, "baseline: boom"),
         (BaselineState.UNSTABLE, None, MutantStatus.SKIPPED, "baseline: unstable"),
     ):
@@ -191,9 +191,9 @@ def test_run_oracle_breaks_with_single_warning_when_budget_exhausted_mid_probe(
     # Fits baseline (6) + 1 mutant (6) = 12, leaving 2 remaining mutants unmeasured.
     state = ClastogenPluginState(budget=TrialBudget(2 * samples))
 
-    records = run_oracle(TEST_ID, _guard, _params(oracle_samples=samples, max_mutants=3), samples, PROMPT, state)
+    run = run_oracle(TEST_ID, _guard, _params(oracle_samples=samples, max_mutants=3), samples, PROMPT, state)
 
-    assert len(records) == 1
+    assert len(run.labels) == 1
     budget_warnings = [r.getMessage() for r in caplog.records if BUDGET_EXHAUSTED in r.getMessage()]
     assert len(budget_warnings) == 1
-    assert "2 mutant(s) unmeasured" in budget_warnings[0]
+    assert "did not measure 2 mutant(s)" in budget_warnings[0]

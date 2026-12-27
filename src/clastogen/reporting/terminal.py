@@ -17,6 +17,7 @@ from clastogen.reporting.format import (
     exposure_line,
     kill_hint,
     operator_line,
+    probe_gap_lines,
     score_line,
 )
 from clastogen.reporting.scoring import below_threshold, execution_warning, survivor_tests
@@ -164,4 +165,6 @@ def write(terminalreporter: _TerminalReporter, state: ClastogenPluginState, summ
     else:
         _write_summary(terminalreporter, state, summary, fail_under)
         terminalreporter.write_sep("=", bold=True)
+    for line in probe_gap_lines(summary):
+        terminalreporter.write_line(line, yellow=True)
     _write_unused(terminalreporter, state)

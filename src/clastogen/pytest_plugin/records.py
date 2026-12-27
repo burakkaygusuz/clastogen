@@ -16,6 +16,7 @@ from clastogen.core.models import (
     MutantExecution,
     MutantStatus,
     OracleRecord,
+    ProbeGap,
 )
 
 _RECORDS_KEY = "clastogen_records"
@@ -35,6 +36,7 @@ class Records:
     constraints: list[tuple[str, str]] = field(default_factory=list)
     unmutated: list[tuple[str, str]] = field(default_factory=list)
     oracle: list[OracleRecord] = field(default_factory=list)
+    probe_gaps: list[ProbeGap] = field(default_factory=list)
     tests: dict[str, int] = field(default_factory=dict)
     targets: list[str] = field(default_factory=list)
 
@@ -47,6 +49,7 @@ class Records:
     def from_payload(cls, payload: dict[str, Any]) -> Records:
         baselines = [BaselineRecord(**b) for b in payload["baselines"]]
         executions = [MutantExecution(**e) for e in payload["executions"]]
+        gaps = [ProbeGap(**g) for g in payload["probe_gaps"]]
         return replace(
             cls(**payload),
             baselines=[
@@ -59,6 +62,7 @@ class Records:
             constraints=[(target, rule) for target, rule in payload["constraints"]],
             unmutated=[(target, sentence) for target, sentence in payload["unmutated"]],
             oracle=[OracleRecord(**o) for o in payload["oracle"]],
+            probe_gaps=[replace(g, mutant_ids=tuple(g.mutant_ids)) for g in gaps],
         )
 
 
@@ -91,4 +95,5 @@ class _RecordCollector:
             self._state.measured_targets.update(decoded.targets)
             self._state.baselines.extend(decoded.baselines)
             self._state.oracle.extend(decoded.oracle)
+            self._state.probe_gaps.extend(decoded.probe_gaps)
             self._state.executions.extend(decoded.executions)

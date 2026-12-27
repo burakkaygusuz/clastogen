@@ -9,6 +9,7 @@ from clastogen.core.models import (
     MutantStatus,
     MutationSummary,
     OracleRecord,
+    ProbeGap,
     RuleCoverage,
 )
 from clastogen.stats.assertions import compute_wilson_interval
@@ -54,6 +55,7 @@ def summarize(
     oracle: Iterable[OracleRecord] = (),
     unmutated: Iterable[tuple[str, str]] = (),
     tests: Mapping[str, int] | None = None,
+    probe_gaps: Iterable[ProbeGap] = (),
 ) -> MutationSummary:
     """Merges records per mutant by status precedence and scores killed / (killed + survived + inconclusive).
 
@@ -95,6 +97,7 @@ def summarize(
         unmutated=tuple(sorted(set(unmutated))),
         tests=dict(sorted((tests or {}).items())),
         behavior=behavior,
+        probe_gaps=tuple(sorted(set(probe_gaps))),
     )
 
 

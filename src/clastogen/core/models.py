@@ -160,6 +160,16 @@ class OracleRecord:
     label: Behavior
 
 
+@dataclass(frozen=True, kw_only=True, order=True)
+class ProbeGap:
+    """Mutants that one probe test could not measure, and why."""
+
+    test_id: str
+    target: str
+    mutant_ids: tuple[str, ...]
+    reason: str
+
+
 @dataclass(frozen=True, kw_only=True)
 class RuleCoverage:
     """Evidence for one extracted rule: how many of its measured mutants were killed, and the lowest test ID among the tests that killed one.
@@ -199,6 +209,7 @@ class MutationSummary:
     unmutated: tuple[tuple[str, str], ...] = ()
     tests: dict[str, int] = field(default_factory=dict)
     behavior: dict[str, Behavior] = field(default_factory=dict)
+    probe_gaps: tuple[ProbeGap, ...] = ()
 
     @property
     def total(self) -> int:

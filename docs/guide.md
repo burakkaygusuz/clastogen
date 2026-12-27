@@ -111,7 +111,7 @@ Match the other tests’ `max_mutants` on this target. If you already test the b
 
 Preview with `pytest --clastogen --clastogen-oracle --collect-only`. To run the probes, remove `--collect-only`. Without `--clastogen-oracle`, pytest runs the probe as a normal test. A probe never produces its own mutation verdict.
 
-Each probe samples the original and each unsuppressed mutant, even when another test already killed it. A complete group uses exactly `oracle_samples` trials. A baseline below 80%, a skip, an error or insufficient budget can leave a probe or mutant without a label.
+Each probe samples the original and each unsuppressed mutant, even when another test already killed it. A complete group uses exactly `oracle_samples` trials. A baseline below 80%, a skip, an error or insufficient budget can leave a probe or mutant without a label. Every report then names the probe and the reason. In JSON, see `unmeasured_probes`.
 
 | Label in `behavior.labels` | Evidence on the probe inputs                                                          | Next step                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
