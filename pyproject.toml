@@ -1,6 +1,6 @@
 [project]
 name = "clastogen"
-version = "0.13.2"
+version = "0.13.3"
 description = "A pytest plugin that checks whether your tests catch mistakes in an AI agent’s system prompt"
 readme = "README.md"
 license = "MIT"
