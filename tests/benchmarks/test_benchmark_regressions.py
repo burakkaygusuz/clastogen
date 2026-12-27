@@ -1,4 +1,5 @@
 import json
+import os
 import signal
 import subprocess
 from pathlib import Path
@@ -12,6 +13,7 @@ from hypothesis import strategies as st
 from benchmarks.support_desk import pi_client
 
 
+@pytest.mark.skipif(os.name != "posix", reason="The benchmark uses POSIX process groups")
 @given(st.integers(1, 100000), st.integers(1, 500))
 def test_timeout_kills_session_and_reaps_child(pid: int, timeout: int) -> None:
     with patch.object(subprocess, "Popen") as popen, patch.object(pi_client.os, "killpg") as kill:
