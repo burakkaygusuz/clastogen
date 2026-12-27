@@ -34,7 +34,11 @@ class _EchoPayload(TypedDict):
 
 def _sent(body: Mapping[str, object], headers: dict[str, str] | None = None) -> _EchoPayload:
     with _client() as client:
-        return client.post("http://llm/v1", json=body, headers=headers).json()
+        data: object = client.post("http://llm/v1", json=body, headers=headers).json()
+    assert isinstance(data, dict)
+    assert isinstance(data["body"], str)
+    assert data["length"] is None or isinstance(data["length"], str)
+    return {"body": data["body"], "length": data["length"]}
 
 
 def test_openai_and_anthropic_system_positions_and_canary_delete() -> None:

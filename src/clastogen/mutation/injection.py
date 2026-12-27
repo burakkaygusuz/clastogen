@@ -34,9 +34,10 @@ def _aliasing_modules(owner: object, attr: str, original: object) -> list[types.
     """
     if not isinstance(original, str) or not original:
         return []
+    modules: list[object] = list(sys.modules.values())
     return [
         mod
-        for mod in list(sys.modules.values())
+        for mod in modules
         if isinstance(mod, types.ModuleType) and mod is not owner and vars(mod).get(attr) is original
     ]
 

@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary, RuleCoverage
+from clastogen.core.models import Behavior, MutantExecution, MutantStatus, MutationSummary, RuleCoverage
 from clastogen.reporting.scoring import MEASURED, exposure, operator_rates, score_interval
 
 STATUS_LABELS = {
@@ -26,6 +26,12 @@ KILL_HINTS = {
     "scope_swap": "Use an input that needs the rule in every case, not in one case.",
     "delete_section": "Assert the behavior that the section or the example teaches.",
     "delete_example": "Assert the behavior that the section or the example teaches.",
+}
+
+BEHAVIOR_LABELS: dict[Behavior, str] = {
+    "changed": "behavior changed",
+    "suspected": "behavior suspected",
+    "no_change_found": "no behavior change found",
 }
 
 
@@ -52,7 +58,7 @@ def rule_line(r: RuleCoverage) -> str:
     if r.status == "untested":
         return "untested: no measured mutant"
     line = f"{r.status}: {r.killed} of {r.mutants} mutants killed"
-    return f"{line} by {r.killed_by.split('::')[-1]}" if r.killed_by else line
+    return f"{line} by {r.killed_by.split('::')[-1]}" if r.killed_by is not None else line
 
 
 def behavior_label(summary: MutationSummary, mutant_id: str) -> str | None:
@@ -60,9 +66,8 @@ def behavior_label(summary: MutationSummary, mutant_id: str) -> str | None:
 
     The oracle can fail to find a drop but cannot prove there is none, so it never says "equivalent".
     """
-    if (label := summary.behavior.get(mutant_id)) is None:
-        return None
-    return {"changed": "behavior changed", "suspected": "behavior suspected"}.get(label, "no behavior change found")
+    label = summary.behavior.get(mutant_id)
+    return None if label is None else BEHAVIOR_LABELS[label]
 
 
 def exposure_line(summary: MutationSummary) -> str | None:

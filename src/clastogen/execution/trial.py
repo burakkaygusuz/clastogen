@@ -14,6 +14,7 @@ from _pytest.tmpdir import tmppath_result_key
 from _pytest.unittest import TestCaseFunction
 
 from clastogen.core.exceptions import TrialError, TrialSkipped
+from clastogen.core.models import BODY_ERROR
 
 
 def expected_to_fail(item: pytest.Item) -> bool:
@@ -79,7 +80,6 @@ def soft_failed(config: pytest.Config, clear: bool = False) -> bool:
 
 
 _RESET_FAILED = "fixture reset failed"
-BODY_ERROR = "unexpected execution error"
 
 
 def _prepare_trial(item: pytest.Item) -> None:

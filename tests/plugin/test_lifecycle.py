@@ -22,7 +22,17 @@ from skills.clastogen.scripts import survivors
 def test_failed_worker_decode_ignored_props_and_late_reports_cannot_change_score() -> None:
     state = ClastogenPluginState()
     collector = records._RecordCollector(state)
-    execution = MutantExecution("test", "a:P", "id", "d", "op", "a", "b", MutantStatus.KILLED, rules=("a",))
+    execution = MutantExecution(
+        test_id="test",
+        target="a:P",
+        mutant_id="id",
+        description="d",
+        operator_name="op",
+        original_snippet="a",
+        mutated_snippet="b",
+        status=MutantStatus.KILLED,
+        rules=("a",),
+    )
     payload = json.loads(json.dumps(records.to_payload(executions=[execution], targets=["a:P"])))
     report = Mock(when="call", user_properties=[("other_key", {"ignored": True}), ("clastogen_records", payload)])
     with patch.dict(payload["executions"][0], status="invalid"), pytest.raises(ValueError, match="MutantStatus"):
@@ -130,9 +140,40 @@ def test_failed_fixture_reset_does_not_publish_partial_arguments() -> None:
 
 def test_sessionfinish_reports_all_failure_causes_and_preserves_exit_codes() -> None:
     executions = [
-        MutantExecution("t", "a:P", "m1", "d1", "op", "a", "b", MutantStatus.SURVIVED, rules=()),
-        MutantExecution("t", "a:P", "m2", "d2", "op", "a", "b", MutantStatus.ERROR, error="boom", rules=()),
-        MutantExecution("t", "a:P", "m3", "d3", "op", "a", "b", MutantStatus.UNMEASURED, rules=()),
+        MutantExecution(
+            test_id="t",
+            target="a:P",
+            mutant_id="m1",
+            description="d1",
+            operator_name="op",
+            original_snippet="a",
+            mutated_snippet="b",
+            status=MutantStatus.SURVIVED,
+            rules=(),
+        ),
+        MutantExecution(
+            test_id="t",
+            target="a:P",
+            mutant_id="m2",
+            description="d2",
+            operator_name="op",
+            original_snippet="a",
+            mutated_snippet="b",
+            status=MutantStatus.ERROR,
+            error="boom",
+            rules=(),
+        ),
+        MutantExecution(
+            test_id="t",
+            target="a:P",
+            mutant_id="m3",
+            description="d3",
+            operator_name="op",
+            original_snippet="a",
+            mutated_snippet="b",
+            status=MutantStatus.UNMEASURED,
+            rules=(),
+        ),
     ]
     state = ClastogenPluginState(executions=executions)
     config = Mock(spec=pytest.Config, option=Mock(collectonly=False), stash={plugin.STATE_KEY: state})
@@ -153,7 +194,17 @@ def test_sessionfinish_reports_all_failure_causes_and_preserves_exit_codes() -> 
         for baseline in (False, True):
             records_list = (
                 runner._baseline_rejected(
-                    "t", mutants, BaselineRecord("t", target, 0, 1, 0.0, BaselineState.ERRORED, "failure")
+                    "t",
+                    mutants,
+                    BaselineRecord(
+                        test_id="t",
+                        target=target,
+                        successes=0,
+                        runs=1,
+                        p0=0.0,
+                        state=BaselineState.ERRORED,
+                        error="failure",
+                    ),
                 )
                 if baseline
                 else [runner._execution("t", m, MutantStatus.ERROR) for m in mutants]

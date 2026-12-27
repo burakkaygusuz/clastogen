@@ -130,7 +130,7 @@ def _write_nothing_to_report(terminalreporter: _TerminalReporter, state: Clastog
         return
     if state.oracle:
         hint = " Probes labelled mutants, but no suite test measured them."
-    elif config.getoption("--clastogen-oracle", False):
+    elif bool(config.getoption("--clastogen-oracle", False)):
         hint = ""
     else:
         hint = " Tests with oracle_samples are probes and run only with --clastogen-oracle."

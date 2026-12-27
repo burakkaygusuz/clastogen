@@ -108,7 +108,9 @@ def _http_guard() -> bool:
         return httpx.Response(200, json={"ok": "never" in json.loads(request.content)["system"].lower()})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        return client.post("http://llm", json={"system": COPY}).json()["ok"]
+        ok: object = client.post("http://llm", json={"system": COPY}).json()["ok"]
+    assert isinstance(ok, bool)
+    return ok
 
 
 def test_httpx_hook_reaches_a_prompt_copied_at_import_time() -> None:

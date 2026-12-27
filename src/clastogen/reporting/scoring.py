@@ -45,7 +45,15 @@ def rule_coverage(
     for target, rule in sorted(set(constraints)):
         mutants = measured[target, rule]
         killers = [r.test_id for r in mutants if r.status == MutantStatus.KILLED]
-        rows.append(RuleCoverage(target, rule, len(killers), len(mutants), min(killers, default=None)))
+        rows.append(
+            RuleCoverage(
+                target=target,
+                rule=rule,
+                killed=len(killers),
+                mutants=len(mutants),
+                killed_by=min(killers, default=None),
+            )
+        )
     return tuple(rows)
 
 
@@ -124,7 +132,7 @@ def survivor_tests(executions: Iterable[MutantExecution]) -> dict[str, list[str]
     return passed_in
 
 
-_QUADRANT = {
+_QUADRANT: dict[tuple[Behavior, bool], str] = {
     ("changed", True): "caught",
     ("changed", False): "blind_spots",
     ("no_change_found", True): "false_kills",
@@ -158,8 +166,8 @@ def exposure(summary: MutationSummary) -> ExposureCounts | None:
     counts = dict.fromkeys(("caught", "blind_spots", "no_change_found", "false_kills", "suspected", "unlabelled"), 0)
     for r in summary.results:
         if r.status in MEASURED:
-            key = (summary.behavior.get(r.mutant_id), r.status == MutantStatus.KILLED)
-            counts[_QUADRANT.get(key, "unlabelled")] += 1
+            label = summary.behavior.get(r.mutant_id)
+            counts["unlabelled" if label is None else _QUADRANT[label, r.status == MutantStatus.KILLED]] += 1
     changed_total = counts["caught"] + counts["blind_spots"]
     return {
         "caught": counts["caught"],

@@ -84,7 +84,12 @@ def test_baseline_rejected_handles_every_state_and_rejects_invalid() -> None:
         assert (execution.status, execution.error) == (expected_status, expected_reason), f"state={state}"
 
     invalid = BaselineRecord(
-        test_id=TEST_ID, target=TARGET, successes=0, runs=1, p0=0.5, state=cast(BaselineState, "invalid")
+        test_id=TEST_ID,
+        target=TARGET,
+        successes=0,
+        runs=1,
+        p0=0.5,
+        state=cast("BaselineState", cast("object", "invalid")),
     )
     with pytest.raises(AssertionError, match="Expected code to be unreachable"):
         _baseline_rejected(TEST_ID, mutants, invalid)

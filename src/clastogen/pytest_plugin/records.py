@@ -185,7 +185,7 @@ class _RecordCollector:
         for key, payload in report.user_properties:
             if key != _RECORDS_KEY:
                 continue
-            decoded = _decode_records(cast(RecordsPayload, payload))
+            decoded = _decode_records(cast("RecordsPayload", payload))
             self._state.marked_tests_count += 1
             self._state.constraints.update(decoded.constraints)
             self._state.unmutated.update(decoded.unmutated)

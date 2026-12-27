@@ -57,11 +57,12 @@ def test_override_prompt_inheritance_descriptors_and_nesting(monkeypatch: pytest
 
 
 def test_override_prompt_aliases_only_identical_non_empty_strings(monkeypatch: pytest.MonkeyPatch) -> None:
-    prompt = "".join(["origin", "al"])
+    prefix = "origi"
+    prompt = f"{prefix}nal"
     agent = _register_module(monkeypatch, "xm_agent", PROMPT=prompt)
     importer = _register_module(monkeypatch, "xm_importer", PROMPT=prompt)
     renamed = _register_module(monkeypatch, "xm_renamed", SYSTEM=prompt)
-    copy_other = _register_module(monkeypatch, "xm_copy_other", PROMPT="".join(["origi", "nal"]))
+    copy_other = _register_module(monkeypatch, "xm_copy_other", PROMPT=f"{prefix}nal")
     captured = {"config": {"system": prompt}}
 
     with override_prompt("xm_agent:PROMPT", "mutated"):

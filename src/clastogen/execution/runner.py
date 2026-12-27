@@ -100,11 +100,20 @@ def plan_test(
     pending = len(mutants) - suppressed_count
     if params.oracle_samples is not None:
         if not with_oracle or not pending:
-            return RunPlan(test_id, params.target, (), 0, 0, 0)
-        return RunPlan(test_id, params.target, (), pending, suppressed_count, params.oracle_samples * (1 + pending))
+            return RunPlan(test_id=test_id, target=params.target, rules=(), mutants=0, suppressed=0, calls=0)
+        return RunPlan(
+            test_id=test_id,
+            target=params.target,
+            rules=(),
+            mutants=pending,
+            suppressed=suppressed_count,
+            calls=params.oracle_samples * (1 + pending),
+        )
     rules = tuple(mutator.extract_candidate_rules(prompt_text))
     calls = _baseline_calls(params) + CANARY_RUNS + pending * params.max_steps if pending else 0
-    return RunPlan(test_id, params.target, rules, pending, suppressed_count, calls)
+    return RunPlan(
+        test_id=test_id, target=params.target, rules=rules, mutants=pending, suppressed=suppressed_count, calls=calls
+    )
 
 
 def _baseline_calls(params: ClastogenParams) -> int:
@@ -160,7 +169,7 @@ def _partition_mutants(
     return suppressed, pending
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class MutationRun:
     """What run_mutation found for one marked test.
 
@@ -188,11 +197,16 @@ def run_mutation(
     mutants = mutator.generate_mutants(prompt_text, max_mutants=params.max_mutants)
     suppressed, pending = _partition_mutants(test_id, mutants, state)
     if not pending:
-        return MutationRun([], suppressed, constraints, unmutated)
+        return MutationRun(baselines=[], executions=suppressed, constraints=constraints, unmutated=unmutated)
 
     mutant_and_canary_calls = params.max_steps + CANARY_RUNS
     if not state.budget.fits(_baseline_calls(params) + mutant_and_canary_calls):
-        return MutationRun([], suppressed + _unmeasured(test_id, pending), constraints, unmutated)
+        return MutationRun(
+            baselines=[],
+            executions=suppressed + _unmeasured(test_id, pending),
+            constraints=constraints,
+            unmutated=unmutated,
+        )
 
     trial = state.budget.wrap(trial)
     baselines: list[BaselineRecord] = []
@@ -201,7 +215,9 @@ def run_mutation(
         baselines.append(baseline)
         if config is None:
             rejected = _baseline_rejected(test_id, pending, baseline)
-            return MutationRun(baselines, suppressed + rejected, constraints, unmutated)
+            return MutationRun(
+                baselines=baselines, executions=suppressed + rejected, constraints=constraints, unmutated=unmutated
+            )
     else:
         config = SPRTConfig.from_absolute_drop(
             p0=params.p0, delta=params.delta, alpha=params.alpha, beta=params.beta, max_steps=params.max_steps
@@ -215,4 +231,6 @@ def run_mutation(
         evaluated.append(_evaluate_mutant(test_id, trial, mutant, sprt))
     final_evaluated = _apply_canary(trial, params, evaluated, state.budget)
     state.killed_mutants.update(e.mutant_id for e in final_evaluated if e.status == MutantStatus.KILLED)
-    return MutationRun(baselines, suppressed + final_evaluated, constraints, unmutated)
+    return MutationRun(
+        baselines=baselines, executions=suppressed + final_evaluated, constraints=constraints, unmutated=unmutated
+    )

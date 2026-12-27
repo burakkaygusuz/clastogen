@@ -175,7 +175,7 @@ def test_savings_floor_includes_every_execution(samples: list[tuple[int, int]]) 
     fixed = sum(f for _, f in samples)
     assert (summary.calls, summary.fixed_calls) == (calls, fixed)
     line = calls_line(summary)
-    assert line
+    assert line is not None
     if calls >= fixed:
         assert "no saving" in line
     else:

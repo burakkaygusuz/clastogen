@@ -41,10 +41,10 @@ def _markdown_table(summary: MutationSummary, executions: Sequence[MutantExecuti
     rows = ["| Status | Mutant | Change | Tests |", "| --- | --- | --- | --- |"]
     for r in by_status(summary.results):
         tests = ", ".join(t.split("::")[-1] for t in tests_shown(r, passed_in))
-        change = f"{r.description} [{r.error}]" if r.error else r.description
-        if hint := kill_hint(r):
+        change = f"{r.description} [{r.error}]" if r.error is not None else r.description
+        if (hint := kill_hint(r)) is not None:
             change += f" Assert: {hint}"
-        if label := behavior_label(summary, r.mutant_id):
+        if (label := behavior_label(summary, r.mutant_id)) is not None:
             change += f" ({label})"
         rows.append(f"| {STATUS_LABELS[r.status]} | `{r.mutant_id}` | {_code(change)} | {_code(tests)} |")
     return rows
@@ -55,12 +55,12 @@ def render_markdown(
 ) -> str:
     """Renders a compact GitHub-flavored Markdown summary for job summaries and pull request comments."""
     lines = ["## Clastogen mutation testing", "", f"**{score_line(summary)}**"]
-    if warning := execution_warning(summary.results, executions):
+    if (warning := execution_warning(summary.results, executions)) is not None:
         lines += ["", warning]
-    if calls := calls_line(summary):
+    if (calls := calls_line(summary)) is not None:
         lines += ["", calls]
     for line in (exposure_line(summary), operator_line(summary), coverage_line(summary)):
-        if line:
+        if line is not None:
             lines += ["", line]
     if summary.rules:
         lines += ["", f"Rules ({MERGE_NOTE})", "", "| Rule | Evidence |", "| --- | --- |"]

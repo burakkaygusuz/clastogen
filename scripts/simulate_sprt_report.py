@@ -79,8 +79,10 @@ def format_full_flow_report(
         f" Baseline: {BASELINE_RUNS} runs, Laplace p0 = (s+1)/(n+2), rejected if raw rate < {MIN_BASELINE_RATE:.2f}",
         " KILLED and SURVIVED show Wilson 95% intervals over accepted baselines",
         "-" * 100,
-        f"{'Base P':<7} | {'Mutant P':<8} | {'REJECTED %':<10} | {'KILLED %':<22} | {'SURVIVED %':<22} | "
-        f"{'INCONCL. %':<10} | {'ASN'}",
+        (
+            f"{'Base P':<7} | {'Mutant P':<8} | {'REJECTED %':<10} | {'KILLED %':<22} | {'SURVIVED %':<22} | "
+            f"{'INCONCL. %':<10} | {'ASN'}"
+        ),
         "-" * 100,
     ]
     for baseline_p, s in rows:

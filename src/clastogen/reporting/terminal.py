@@ -7,8 +7,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from clastogen.core.config import ClastogenPluginState, RunPlan
-from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary
-from clastogen.execution.trial import BODY_ERROR
+from clastogen.core.models import BODY_ERROR, MutantExecution, MutantStatus, MutationSummary
 from clastogen.reporting.format import (
     STATUS_LABELS,
     behavior_label,
@@ -74,13 +73,13 @@ def _write_mutants(
             details.append(f"by {name[r.test_id]}")
         if r.status == MutantStatus.SURVIVED:
             details.append(f"passed in {', '.join(passed_in[r.mutant_id])}")
-        if r.error:
+        if r.error is not None:
             details.append(f"[{r.error}]")
-        if label := behavior_label(summary, r.mutant_id):
+        if (label := behavior_label(summary, r.mutant_id)) is not None:
             details.append(label)
         terminalreporter.write_line(f"{STATUS_LABELS[r.status]:<14}  {'  '.join(details)}", **_STATUS_MARKUP[r.status])
         terminalreporter.write_line(f"    {r.description}", light=True)
-        if hint := kill_hint(r):
+        if (hint := kill_hint(r)) is not None:
             terminalreporter.write_line(f"    Assert: {hint}", light=True)
 
 
@@ -128,7 +127,7 @@ def _write_summary(
     terminalreporter.write_sep("=", "Clastogen Mutation Testing Summary", bold=True)
     _write_mutants(terminalreporter, state.executions, summary)
     _write_baselines(terminalreporter, state.baselines, verbose)
-    if warning := execution_warning(summary.results, state.executions):
+    if (warning := execution_warning(summary.results, state.executions)) is not None:
         terminalreporter.write_line(warning, yellow=True)
     _write_outcome_notes(terminalreporter, summary)
 
@@ -137,13 +136,13 @@ def _write_summary(
     else:
         ok = not below_threshold(summary, fail_under)
     terminalreporter.write_line(score_line(summary), bold=True, green=ok is True, red=ok is False)
-    if calls := calls_line(summary):
+    if (calls := calls_line(summary)) is not None:
         terminalreporter.write_line(calls, light=True)
-    if line := exposure_line(summary):
+    if (line := exposure_line(summary)) is not None:
         terminalreporter.write_line(line, bold=True)
-    if line := operator_line(summary):
+    if (line := operator_line(summary)) is not None:
         terminalreporter.write_line(line, light=True)
-    if line := coverage_line(summary):
+    if (line := coverage_line(summary)) is not None:
         terminalreporter.write_line(line, bold=True)
     _write_rules(terminalreporter, summary, verbose)
 

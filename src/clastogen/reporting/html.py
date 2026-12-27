@@ -42,7 +42,7 @@ def _badge(label: str, color: str) -> str:
 
 
 def _error(error: str | None) -> str:
-    return f'<div class="err">{escape(error)}</div>' if error else ""
+    return f'<div class="err">{escape(error)}</div>' if error is not None else ""
 
 
 def _cards(summary: MutationSummary) -> str:
@@ -55,8 +55,10 @@ def _cards(summary: MutationSummary) -> str:
         if summary.total and s in scoring.MEASURED
     )
     cards = [
-        f'<div class="card score"><div class="l">Mutation score</div><div class="n">{score}</div>{ci}'
-        f'<div class="bar">{bar}</div></div>',
+        (
+            f'<div class="card score"><div class="l">Mutation score</div><div class="n">{score}</div>{ci}'
+            f'<div class="bar">{bar}</div></div>'
+        ),
         f'<div class="card"><div class="l">Mutants</div><div class="n">{summary.total}</div></div>',
     ]
     cards += [
@@ -154,11 +156,11 @@ def _results_table(
 
     def _behavior(mutant_id: str) -> str:
         label = fmt.behavior_label(summary, mutant_id)
-        return f" <em>{escape(label)}</em>" if label else ""
+        return f" <em>{escape(label)}</em>" if label is not None else ""
 
     def _hint(r: MutantExecution) -> str:
         hint = fmt.kill_hint(r)
-        return f"<br><em>Assert: {escape(hint)}</em>" if hint else ""
+        return f"<br><em>Assert: {escape(hint)}</em>" if hint is not None else ""
 
     rows = "".join(
         f"<tr><td>{_badge(r.status.value, _COLORS[r.status])}</td>"
@@ -209,7 +211,7 @@ def _coverage(summary: MutationSummary) -> str:
     lines = [
         escape(line)
         for line in (fmt.exposure_line(summary), fmt.operator_line(summary), fmt.coverage_line(summary))
-        if line
+        if line is not None
     ]
     html = f'<p class="note">{"<br>".join(lines)}</p>' if lines else ""
     if summary.rules:

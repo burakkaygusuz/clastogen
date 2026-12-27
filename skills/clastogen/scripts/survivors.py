@@ -56,7 +56,7 @@ def actions(report: dict[str, Any]) -> str:
     lines = [f"Score {report['mutation_score']!r} | Constraint coverage {coverage['percent']!r}"]
     executions = [MutantExecution(**row) for row in report["executions"]]
     results = [MutantExecution(**row) for row in report["results"]]
-    if warning := execution_warning(results, executions):
+    if (warning := execution_warning(results, executions)) is not None:
         lines.append(warning)
     passed = survivor_tests(executions)
     if not report["results"]:
@@ -81,7 +81,7 @@ def actions(report: dict[str, Any]) -> str:
             lines.append("No decision. Sharpen the assertion or preview a larger max_steps.")
         elif status == MutantStatus.UNMEASURED:
             lines.append("Preview the trial budget before retrying.")
-        elif r.error:
+        elif bool(r.error):
             lines.append(f"Check the trial failure {r.error!r}.")
     lines.extend(
         f"Untested {rule['target']!r} {rule['rule']!r}. Check errors, suppressions and caps."

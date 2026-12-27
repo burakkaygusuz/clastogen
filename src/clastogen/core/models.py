@@ -5,7 +5,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, get_args
+from typing import Literal
 
 
 class MutantStatus(StrEnum):
@@ -35,12 +35,13 @@ MIN_BASELINE_P0 = (math.ceil(MIN_BASELINE_RATE * BASELINE_RUNS) + 1) / (BASELINE
 NOISY_BASELINE_RATE = 0.90
 CANARY_RUNS = 3
 BUDGET_EXHAUSTED = "max-calls budget exhausted"
+BODY_ERROR = "unexpected execution error"
 
 
 CUSTOM_OPERATOR = "custom"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class CustomMutant:
     """A hand- or agent-written mutant from .clastogen/mutants.toml; mutated "" deletes the snippet."""
 
@@ -87,7 +88,7 @@ class Mutant:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class MutantExecution:
     """Record of a single mutant evaluation by a test; sample_count, llr and fixed_n are None unless the SPRT ran.
 
@@ -106,10 +107,10 @@ class MutantExecution:
     llr: float | None = None
     error: str | None = None
     fixed_n: int | None = None
-    rules: tuple[str, ...] = field(kw_only=True)
+    rules: tuple[str, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BaselineRecord:
     """Outcome of the unmutated baseline runs for a marked test; p0 is the Laplace estimate fed to the SPRT; error is set when a trial could not run cleanly."""
 
@@ -132,7 +133,7 @@ class BaselineRecord:
 
 
 Behavior = Literal["no_change_found", "suspected", "changed"]
-BEHAVIOR_ORDER: tuple[Behavior, ...] = get_args(Behavior)
+BEHAVIOR_ORDER: tuple[Behavior, ...] = ("no_change_found", "suspected", "changed")
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,7 @@ class OracleRecord:
     label: Behavior
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class RuleCoverage:
     """Evidence for one extracted rule: how many of its measured mutants were killed, and the lowest test ID among the tests that killed one.
 

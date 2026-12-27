@@ -105,7 +105,7 @@ class PromptMutator:
             if m.operator_name == CUSTOM_OPERATOR:
                 held = _holding(prompt, held, sentences) or ""
             credit = candidates.get(_bare(held))
-            credited.append(dataclasses.replace(m, rules=(credit,) if credit else ()))
+            credited.append(dataclasses.replace(m, rules=(credit,) if credit is not None else ()))
         return credited
 
     def _every_copy(self, op: Operator, prompt: str, rule: Rule, copies: int) -> Mutant | None:
