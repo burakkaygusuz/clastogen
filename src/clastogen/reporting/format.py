@@ -1,20 +1,29 @@
 """Shared display labels and one-line formatters used across report formats."""
 
 from collections.abc import Sequence
+from typing import NamedTuple, assert_never
 
-from clastogen.core.models import Behavior, MutantExecution, MutantStatus, MutationSummary, RuleCoverage
+from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary, RuleCoverage
 from clastogen.reporting.scoring import MEASURED, exposure, operator_rates, score_interval
 
-STATUS_LABELS = {
-    MutantStatus.SURVIVED: "✗ SURVIVED",
-    MutantStatus.INCONCLUSIVE: "? INCONCLUSIVE",
-    MutantStatus.ERROR: "! ERROR",
-    MutantStatus.KILLED: "✓ KILLED",
-    MutantStatus.SKIPPED: "↷ SKIPPED",
-    MutantStatus.UNMEASURED: "◌ UNMEASURED",
-    MutantStatus.SUPPRESSED: "⊘ SUPPRESSED",
+
+class StatusStyle(NamedTuple):
+    label: str
+    color: str
+    markup: dict[str, bool]
+
+
+# In display order: what needs attention comes first.
+STATUS_STYLES = {
+    MutantStatus.SURVIVED: StatusStyle("✗ SURVIVED", "var(--survived)", {"red": True, "bold": True}),
+    MutantStatus.INCONCLUSIVE: StatusStyle("? INCONCLUSIVE", "var(--inconclusive)", {"yellow": True}),
+    MutantStatus.ERROR: StatusStyle("! ERROR", "var(--error)", {"purple": True}),
+    MutantStatus.KILLED: StatusStyle("✓ KILLED", "var(--killed)", {"green": True}),
+    MutantStatus.SKIPPED: StatusStyle("↷ SKIPPED", "var(--other)", {"light": True}),
+    MutantStatus.UNMEASURED: StatusStyle("◌ UNMEASURED", "var(--other)", {"light": True}),
+    MutantStatus.SUPPRESSED: StatusStyle("⊘ SUPPRESSED", "var(--suppressed)", {"light": True}),
 }
-_STATUS_ORDER = {status: i for i, status in enumerate(STATUS_LABELS)}
+_STATUS_ORDER = {status: i for i, status in enumerate(STATUS_STYLES)}
 
 KILL_HINTS = {
     "delete_constraint": "The agent obeys the rule for an input that needs the rule.",
@@ -26,12 +35,6 @@ KILL_HINTS = {
     "scope_swap": "Use an input that needs the rule in every case, not in one case.",
     "delete_section": "Assert the behavior that the section or the example teaches.",
     "delete_example": "Assert the behavior that the section or the example teaches.",
-}
-
-BEHAVIOR_LABELS: dict[Behavior, str] = {
-    "changed": "behavior changed",
-    "suspected": "behavior suspected",
-    "no_change_found": "no behavior change found",
 }
 
 
@@ -67,7 +70,17 @@ def behavior_label(summary: MutationSummary, mutant_id: str) -> str | None:
     The oracle can fail to find a drop but cannot prove there is none, so it never says "equivalent".
     """
     label = summary.behavior.get(mutant_id)
-    return None if label is None else BEHAVIOR_LABELS[label]
+    match label:
+        case None:
+            return None
+        case "changed":
+            return "behavior changed"
+        case "suspected":
+            return "behavior suspected"
+        case "no_change_found":
+            return "no behavior change found"
+        case _:
+            assert_never(label)
 
 
 def exposure_line(summary: MutationSummary) -> str | None:

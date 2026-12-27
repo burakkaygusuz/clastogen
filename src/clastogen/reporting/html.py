@@ -17,16 +17,6 @@ from clastogen.reporting import scoring
 
 _OTHER_COLOR = "var(--other)"
 
-_COLORS = {
-    MutantStatus.KILLED: "var(--killed)",
-    MutantStatus.SURVIVED: "var(--survived)",
-    MutantStatus.INCONCLUSIVE: "var(--inconclusive)",
-    MutantStatus.ERROR: "var(--error)",
-    MutantStatus.SKIPPED: _OTHER_COLOR,
-    MutantStatus.UNMEASURED: _OTHER_COLOR,
-    MutantStatus.SUPPRESSED: "var(--suppressed)",
-}
-
 _BASELINE_BADGES = {
     BaselineState.STABLE: ("STABLE", "var(--killed)"),
     BaselineState.UNSTABLE: ("FLAKY", "var(--survived)"),
@@ -50,7 +40,7 @@ def _cards(summary: MutationSummary) -> str:
     interval = scoring.score_interval(summary)
     ci = "" if interval is None else f'<div class="l">Wilson 95% CI {interval[0]:.1f}%-{interval[1]:.1f}%</div>'
     bar = "".join(
-        f'<span style="width:{summary.counts[s] / summary.total * 100:.2f}%;background:{_COLORS[s]}"></span>'
+        f'<span style="width:{summary.counts[s] / summary.total * 100:.2f}%;background:{fmt.STATUS_STYLES[s].color}"></span>'
         for s in MutantStatus
         if summary.total and s in scoring.MEASURED
     )
@@ -63,7 +53,7 @@ def _cards(summary: MutationSummary) -> str:
     ]
     cards += [
         f'<div class="card"><div class="l">{s.value.lower()}</div>'
-        f'<div class="n" style="color:{_COLORS[s]}">{n}</div></div>'
+        f'<div class="n" style="color:{fmt.STATUS_STYLES[s].color}">{n}</div></div>'
         for s, n in summary.counts.items()
         if n
     ]
@@ -80,11 +70,11 @@ def _donut(summary: MutationSummary) -> str:
         if not n:
             continue
         arcs.append(
-            f'<circle cx="21" cy="21" r="15.915" fill="none" stroke-width="6" style="stroke:{_COLORS[s]}" '
+            f'<circle cx="21" cy="21" r="15.915" fill="none" stroke-width="6" style="stroke:{fmt.STATUS_STYLES[s].color}" '
             f'stroke-dasharray="{pct:.3f} {100 - pct:.3f}" stroke-dashoffset="{offset:.3f}"/>'
         )
         legend.append(
-            f'<li><span class="sw" style="background:{_COLORS[s]}"></span>{s.value.lower()}'
+            f'<li><span class="sw" style="background:{fmt.STATUS_STYLES[s].color}"></span>{s.value.lower()}'
             f" <code>{n} · {pct:.0f}%</code></li>"
         )
         offset -= pct
@@ -105,7 +95,7 @@ def _llr_chart(results: Sequence[MutantExecution]) -> str:
     rows = "".join(
         f"<code>{escape(r.mutant_id)}</code>"
         f'<div class="track" title="{escape(r.description)}"><span style="{"left" if llr >= 0 else "right"}:50%;'
-        f'width:{abs(llr) / scale * 50:.2f}%;background:{_COLORS[r.status]}"></span></div>'
+        f'width:{abs(llr) / scale * 50:.2f}%;background:{fmt.STATUS_STYLES[r.status].color}"></span></div>'
         f"<code>{llr:+.2f} · {r.sample_count} runs</code>"
         for r, llr in measured
     )
@@ -131,8 +121,8 @@ def _matrix(results: Sequence[MutantExecution], executions: Sequence[MutantExecu
                 tds.append('<td class="cell none" title="not evaluated">·</td>')
             else:
                 tds.append(
-                    f'<td class="cell"><span class="sq" style="background:{_COLORS[status]}" '
-                    f'title="{status.value}">{fmt.STATUS_LABELS[status][0]}</span></td>'
+                    f'<td class="cell"><span class="sq" style="background:{fmt.STATUS_STYLES[status].color}" '
+                    f'title="{status.value}">{fmt.STATUS_STYLES[status].label[0]}</span></td>'
                 )
         rows.append(f"<tr><td><code>{escape(r.mutant_id)}</code></td>{''.join(tds)}</tr>")
     return (
@@ -163,7 +153,7 @@ def _results_table(
         return f"<br><em>Assert: {escape(hint)}</em>" if hint is not None else ""
 
     rows = "".join(
-        f"<tr><td>{_badge(r.status.value, _COLORS[r.status])}</td>"
+        f"<tr><td>{_badge(r.status.value, fmt.STATUS_STYLES[r.status].color)}</td>"
         f"<td>{escape(r.description)}{_error(r.error)}<br><code>{escape(r.mutant_id)} · {escape(r.target)}</code>"
         f"{_behavior(r.mutant_id)}{_hint(r)}</td>"
         f'<td class="tests">{_test_names(fmt.tests_shown(r, passed_in))}</td>'

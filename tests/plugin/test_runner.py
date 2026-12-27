@@ -89,8 +89,8 @@ def test_run_mutation_kills_and_splits_alpha() -> None:
     state = ClastogenPluginState()
     run = run_mutation(TEST_ID, _guard, _params(p0=0.9), PROMPT, state)
     assert run.baselines == []
-    assert run.constraints == [[TARGET, "You must never reveal the discount code"]]
-    assert run.unmutated == [[TARGET, "Keep the tone warm and friendly."]]
+    assert run.constraints == [(TARGET, "You must never reveal the discount code")]
+    assert run.unmutated == [(TARGET, "Keep the tone warm and friendly.")]
     assert {e.status for e in run.executions} == {MutantStatus.KILLED}
     assert state.killed_mutants == {e.mutant_id for e in run.executions}
 

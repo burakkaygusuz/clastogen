@@ -5,11 +5,11 @@ import json
 import math
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, get_args
 
 
 class MutantStatus(StrEnum):
-    """Final disposition of a mutant after evaluation."""
+    """Final disposition of a mutant after evaluation, strongest first: when tests disagree, the first one wins."""
 
     KILLED = "KILLED"
     SURVIVED = "SURVIVED"
@@ -133,7 +133,7 @@ class BaselineRecord:
 
 
 Behavior = Literal["no_change_found", "suspected", "changed"]
-BEHAVIOR_ORDER: tuple[Behavior, ...] = ("no_change_found", "suspected", "changed")
+BEHAVIOR_ORDER = get_args(Behavior)  # weakest first
 
 
 @dataclass(frozen=True)

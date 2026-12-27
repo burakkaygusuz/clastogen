@@ -173,14 +173,14 @@ def _partition_mutants(
 class MutationRun:
     """What run_mutation found for one marked test.
 
-    constraints are the [target, rule] pairs of the prompt whether or not a mutant was made for them; unmutated are the
-    [target, sentence] pairs that rule discovery skipped.
+    constraints are the (target, rule) pairs of the prompt whether or not a mutant was made for them; unmutated are the
+    (target, sentence) pairs that rule discovery skipped.
     """
 
     baselines: list[BaselineRecord]
     executions: list[MutantExecution]
-    constraints: list[list[str]]
-    unmutated: list[list[str]]
+    constraints: list[tuple[str, str]]
+    unmutated: list[tuple[str, str]]
 
 
 def run_mutation(
@@ -192,8 +192,8 @@ def run_mutation(
     """
     params = replace(params, alpha=params.alpha / state.tests.get(params.target, 1))
     mutator = PromptMutator(params.target, state.custom_mutants)
-    constraints = [[params.target, rule] for rule in mutator.extract_candidate_rules(prompt_text)]
-    unmutated = [[params.target, s] for s in mutator.extract_unmatched_sentences(prompt_text)]
+    constraints = [(params.target, rule) for rule in mutator.extract_candidate_rules(prompt_text)]
+    unmutated = [(params.target, s) for s in mutator.extract_unmatched_sentences(prompt_text)]
     mutants = mutator.generate_mutants(prompt_text, max_mutants=params.max_mutants)
     suppressed, pending = _partition_mutants(test_id, mutants, state)
     if not pending:

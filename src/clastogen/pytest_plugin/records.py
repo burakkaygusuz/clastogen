@@ -1,7 +1,10 @@
+"""Carries the records of one marked test to the process that reports them, in-process or from an xdist worker."""
+
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import NamedTuple, TypedDict, cast
+import json
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any, cast
 
 import pytest
 
@@ -9,7 +12,6 @@ from clastogen.core.config import ClastogenPluginState
 from clastogen.core.models import (
     BaselineRecord,
     BaselineState,
-    Behavior,
     MutantExecution,
     MutantStatus,
     OracleRecord,
@@ -18,150 +20,36 @@ from clastogen.core.models import (
 _RECORDS_KEY = "clastogen_records"
 
 
-class BaselinePayload(TypedDict):
-    test_id: str
-    target: str
-    successes: int
-    runs: int
-    p0: float
-    state: str
-    error: str | None
+@dataclass(frozen=True, kw_only=True)
+class Records:
+    """Everything one marked test found. The payload is derived from the fields, so a new field needs no other change
+    unless its type has no JSON equivalent; from_payload restores those types."""
 
+    baselines: list[BaselineRecord] = field(default_factory=list)
+    executions: list[MutantExecution] = field(default_factory=list)
+    constraints: list[tuple[str, str]] = field(default_factory=list)
+    unmutated: list[tuple[str, str]] = field(default_factory=list)
+    oracle: list[OracleRecord] = field(default_factory=list)
+    tests: dict[str, int] = field(default_factory=dict)
+    targets: list[str] = field(default_factory=list)
 
-class ExecutionPayload(TypedDict):
-    test_id: str
-    target: str
-    mutant_id: str
-    description: str
-    operator_name: str
-    original_snippet: str
-    mutated_snippet: str
-    status: str
-    sample_count: int | None
-    llr: float | None
-    error: str | None
-    fixed_n: int | None
-    rules: list[str]
+    def to_payload(self) -> dict[str, Any]:
+        """Goes through JSON because execnet serializes only exact builtin types, not a StrEnum."""
+        payload: dict[str, Any] = json.loads(json.dumps(asdict(self)))
+        return payload
 
-
-class OraclePayload(TypedDict):
-    mutant_id: str
-    label: Behavior
-
-
-class RecordsPayload(TypedDict):
-    """Records of one marked test; execnet serializes only exact builtin types, so statuses travel as plain str."""
-
-    baselines: list[BaselinePayload]
-    executions: list[ExecutionPayload]
-    constraints: list[list[str]]
-    unmutated: list[list[str]]
-    oracle: list[OraclePayload]
-    tests: dict[str, int]
-    targets: list[str]
-
-
-def to_payload(
-    baselines: Sequence[BaselineRecord] = (),
-    executions: Sequence[MutantExecution] = (),
-    constraints: Sequence[list[str]] = (),
-    unmutated: Sequence[list[str]] = (),
-    oracle: Sequence[OracleRecord] = (),
-    tests: dict[str, int] | None = None,
-    targets: Sequence[str] = (),
-) -> RecordsPayload:
-    """Serializes records of one marked test into builtin types for execnet transport."""
-    return {
-        "baselines": [
-            {
-                "test_id": b.test_id,
-                "target": b.target,
-                "successes": b.successes,
-                "runs": b.runs,
-                "p0": b.p0,
-                "state": str(b.state),
-                "error": b.error,
-            }
-            for b in baselines
-        ],
-        "executions": [
-            {
-                "test_id": r.test_id,
-                "target": r.target,
-                "mutant_id": r.mutant_id,
-                "description": r.description,
-                "operator_name": r.operator_name,
-                "original_snippet": r.original_snippet,
-                "mutated_snippet": r.mutated_snippet,
-                "status": str(r.status),
-                "sample_count": r.sample_count,
-                "llr": r.llr,
-                "error": r.error,
-                "fixed_n": r.fixed_n,
-                "rules": list(r.rules),
-            }
-            for r in executions
-        ],
-        "constraints": list(constraints),
-        "unmutated": list(unmutated),
-        "oracle": [{"mutant_id": o.mutant_id, "label": o.label} for o in oracle],
-        "tests": tests or {},
-        "targets": list(targets),
-    }
-
-
-class _DecodedRecords(NamedTuple):
-    baselines: list[BaselineRecord]
-    oracle: list[OracleRecord]
-    executions: list[MutantExecution]
-    constraints: set[tuple[str, str]]
-    unmutated: set[tuple[str, str]]
-    tests: dict[str, int]
-    targets: set[str]
-
-
-def _decode_records(payload: RecordsPayload) -> _DecodedRecords:
-    """Validates and decodes a serialized RecordsPayload without mutating plugin state."""
-    baselines = [
-        BaselineRecord(
-            test_id=b["test_id"],
-            target=b["target"],
-            successes=b["successes"],
-            runs=b["runs"],
-            p0=b["p0"],
-            state=BaselineState(b["state"]),
-            error=b["error"],
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> Records:
+        baselines = [BaselineRecord(**b) for b in payload["baselines"]]
+        executions = [MutantExecution(**e) for e in payload["executions"]]
+        return replace(
+            cls(**payload),
+            baselines=[replace(b, state=BaselineState(b.state)) for b in baselines],
+            executions=[replace(e, status=MutantStatus(e.status), rules=tuple(e.rules)) for e in executions],
+            constraints=[(target, rule) for target, rule in payload["constraints"]],
+            unmutated=[(target, sentence) for target, sentence in payload["unmutated"]],
+            oracle=[OracleRecord(**o) for o in payload["oracle"]],
         )
-        for b in payload["baselines"]
-    ]
-    oracle = [OracleRecord(mutant_id=o["mutant_id"], label=o["label"]) for o in payload["oracle"]]
-    executions = [
-        MutantExecution(
-            test_id=r["test_id"],
-            target=r["target"],
-            mutant_id=r["mutant_id"],
-            description=r["description"],
-            operator_name=r["operator_name"],
-            original_snippet=r["original_snippet"],
-            mutated_snippet=r["mutated_snippet"],
-            status=MutantStatus(r["status"]),
-            sample_count=r["sample_count"],
-            llr=r["llr"],
-            error=r["error"],
-            fixed_n=r["fixed_n"],
-            rules=tuple(r["rules"]),
-        )
-        for r in payload["executions"]
-    ]
-    return _DecodedRecords(
-        baselines=baselines,
-        oracle=oracle,
-        executions=executions,
-        constraints={(target, rule) for target, rule in payload["constraints"]},
-        unmutated={(target, sentence) for target, sentence in payload["unmutated"]},
-        tests=dict(payload["tests"]),
-        targets=set(payload["targets"]),
-    )
 
 
 class _RecordCollector:
@@ -185,7 +73,7 @@ class _RecordCollector:
         for key, payload in report.user_properties:
             if key != _RECORDS_KEY:
                 continue
-            decoded = _decode_records(cast("RecordsPayload", payload))
+            decoded = Records.from_payload(cast("dict[str, Any]", payload))
             self._state.marked_tests_count += 1
             self._state.constraints.update(decoded.constraints)
             self._state.unmutated.update(decoded.unmutated)

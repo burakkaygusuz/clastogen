@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from clastogen.core.config import ClastogenPluginState, RunPlan
 from clastogen.core.models import BODY_ERROR, MutantExecution, MutantStatus, MutationSummary
 from clastogen.reporting.format import (
-    STATUS_LABELS,
+    STATUS_STYLES,
     behavior_label,
     by_status,
     calls_line,
@@ -29,16 +29,6 @@ from clastogen.reporting.terminal_sections import (
 
 if TYPE_CHECKING:
     from clastogen.reporting.terminal_sections import _TerminalReporter
-
-_STATUS_MARKUP: dict[MutantStatus, dict[str, bool]] = {
-    MutantStatus.SURVIVED: {"red": True, "bold": True},
-    MutantStatus.INCONCLUSIVE: {"yellow": True},
-    MutantStatus.ERROR: {"purple": True},
-    MutantStatus.KILLED: {"green": True},
-    MutantStatus.SKIPPED: {"light": True},
-    MutantStatus.UNMEASURED: {"light": True},
-    MutantStatus.SUPPRESSED: {"light": True},
-}
 
 
 def _test_names(executions: Sequence[MutantExecution]) -> dict[str, str]:
@@ -61,7 +51,7 @@ def _run_details(r: MutantExecution, show_target: bool, verbose: bool) -> list[s
 def _write_mutants(
     terminalreporter: _TerminalReporter, executions: Sequence[MutantExecution], summary: MutationSummary
 ) -> None:
-    """Prints one block per mutant in STATUS_LABELS order: status line, description and the assertion that would kill it."""
+    """Prints one block per mutant in STATUS_STYLES order: status line, description and the assertion that would kill it."""
     verbose = terminalreporter.config.get_verbosity() > 0
     show_target = len({r.target for r in summary.results}) > 1
     name = _test_names(executions)
@@ -77,7 +67,8 @@ def _write_mutants(
             details.append(f"[{r.error}]")
         if (label := behavior_label(summary, r.mutant_id)) is not None:
             details.append(label)
-        terminalreporter.write_line(f"{STATUS_LABELS[r.status]:<14}  {'  '.join(details)}", **_STATUS_MARKUP[r.status])
+        style = STATUS_STYLES[r.status]
+        terminalreporter.write_line(f"{style.label:<14}  {'  '.join(details)}", **style.markup)
         terminalreporter.write_line(f"    {r.description}", light=True)
         if (hint := kill_hint(r)) is not None:
             terminalreporter.write_line(f"    Assert: {hint}", light=True)

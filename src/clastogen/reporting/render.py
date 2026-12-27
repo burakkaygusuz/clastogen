@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 from clastogen.core.models import BaselineRecord, BaselineState, MutantExecution, MutationSummary
 from clastogen.reporting.format import (
-    STATUS_LABELS,
+    STATUS_STYLES,
     behavior_label,
     by_status,
     calls_line,
@@ -46,7 +46,7 @@ def _markdown_table(summary: MutationSummary, executions: Sequence[MutantExecuti
             change += f" Assert: {hint}"
         if (label := behavior_label(summary, r.mutant_id)) is not None:
             change += f" ({label})"
-        rows.append(f"| {STATUS_LABELS[r.status]} | `{r.mutant_id}` | {_code(change)} | {_code(tests)} |")
+        rows.append(f"| {STATUS_STYLES[r.status].label} | `{r.mutant_id}` | {_code(change)} | {_code(tests)} |")
     return rows
 
 

@@ -33,7 +33,7 @@ def test_failed_worker_decode_ignored_props_and_late_reports_cannot_change_score
         status=MutantStatus.KILLED,
         rules=("a",),
     )
-    payload = json.loads(json.dumps(records.to_payload(executions=[execution], targets=["a:P"])))
+    payload = records.Records(executions=[execution], targets=["a:P"]).to_payload()
     report = Mock(when="call", user_properties=[("other_key", {"ignored": True}), ("clastogen_records", payload)])
     with patch.dict(payload["executions"][0], status="invalid"), pytest.raises(ValueError, match="MutantStatus"):
         collector.pytest_runtest_logreport(report)
