@@ -2,25 +2,27 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from clastogen.suppressions import load_suppressions
+from clastogen.core.suppressions import load_suppressions
+from clastogen.pytest_plugin import validation
 
 
 def _write_suppressions(root: Path, text: str) -> None:
-    (root / ".clastogen").mkdir(exist_ok=True)
+    (root / ".clastogen").mkdir(parents=True, exist_ok=True)
     (root / ".clastogen" / "suppressions.toml").write_text(text, encoding="utf-8")
 
 
-@pytest.mark.parametrize("text", [None, "", "# no suppressions yet\n"], ids=["missing", "empty", "comment"])
-def test_load_suppressions_empty_when_nothing_is_suppressed(tmp_path: Path, text: str | None) -> None:
-    if text is not None:
-        _write_suppressions(tmp_path, text)
-    assert load_suppressions(tmp_path) == set()
+def test_load_suppressions_empty_and_valid_toml(tmp_path: Path) -> None:
+    for idx, text in enumerate((None, "", " \t\n", "# no suppressions yet\n")):
+        root = tmp_path / f"empty_{idx}"
+        root.mkdir()
+        if text is not None:
+            _write_suppressions(root, text)
+        assert load_suppressions(root) == set(), f"text={text!r}"
 
-
-def test_load_suppressions_toml_format(tmp_path: Path) -> None:
     _write_suppressions(
         tmp_path,
         """
@@ -36,9 +38,8 @@ def test_load_suppressions_toml_format(tmp_path: Path) -> None:
     assert load_suppressions(tmp_path) == {"61886b971b7a", "87a18f886222"}
 
 
-@pytest.mark.parametrize(
-    ("text", "match"),
-    [
+def test_load_suppressions_rejects_malformed_and_undecodable_files(tmp_path: Path) -> None:
+    cases = (
         ("suppressions = 'abcdefabcdef'\n", "expected \\[\\[suppressions\\]\\] tables"),
         ("suppressions = ['abcdefabcdef']\n", "must be a table"),
         ("[[suppressions]]\nreason = 'x'\n", "missing 'mutant_id'"),
@@ -49,16 +50,12 @@ def test_load_suppressions_toml_format(tmp_path: Path) -> None:
         ("[[suppressions]\n", "Cannot read"),
         ("[[suppression]]\nmutant_id = 'abcdefabcdef'\nreason = 'x'\n", "Unknown top-level key.*suppression"),
         ("[[suppressions]]\nmutant_id = 'abcdefabcdef'\nreason = 'x'\nreasn = 'y'\n", "Unknown key.*reasn"),
-    ],
-)
-def test_load_suppressions_rejects_malformed_files(tmp_path: Path, text: str, match: str) -> None:
-    _write_suppressions(tmp_path, text)
-    with pytest.raises(pytest.UsageError, match=match):
-        load_suppressions(tmp_path)
+    )
+    for text, match in cases:
+        _write_suppressions(tmp_path, text)
+        with pytest.raises(pytest.UsageError, match=match):
+            load_suppressions(tmp_path)
 
-
-def test_load_suppressions_rejects_undecodable_file(tmp_path: Path) -> None:
-    _write_suppressions(tmp_path, "")
     (tmp_path / ".clastogen" / "suppressions.toml").write_bytes(b"\xff")
     with pytest.raises(pytest.UsageError, match="Cannot read"):
         load_suppressions(tmp_path)
@@ -93,86 +90,67 @@ def _run_with_suppressions(pytester: pytest.Pytester, ids: list[str]) -> str:
     return pytester.runpytest("--clastogen").stdout.str()
 
 
-def test_a_suppression_matching_no_mutant_is_warned_about(pytester: pytest.Pytester) -> None:
-    out = _run_with_suppressions(pytester, ["000000000000"])
+def test_suppression_warnings_follow_mutant_match(pytester: pytest.Pytester) -> None:
+    unmatched = _run_with_suppressions(pytester, ["000000000000"])
+    assert "Suppressions matching no mutant in this run: 000000000000" in unmatched
 
-    assert "Suppressions matching no mutant in this run: 000000000000" in out
-
-
-def test_a_suppression_matching_a_mutant_is_not_warned_about(pytester: pytest.Pytester) -> None:
-    mutant_id = re.search(r"\[([0-9a-f]{12})\]", _run_with_suppressions(pytester, ["000000000000"]))
+    mutant_id = re.search(r"\[([0-9a-f]{12})\]", unmatched)
     assert mutant_id
-
-    out = _run_with_suppressions(pytester, [mutant_id[1]])
-
-    assert "SUPPRESSED" in out
-    assert "Suppressions matching no mutant" not in out
+    matched = _run_with_suppressions(pytester, [mutant_id[1]])
+    assert "SUPPRESSED" in matched
+    assert "Suppressions matching no mutant" not in matched
 
 
-def test_clastogen_dir_outside_the_rootdir_belongs_to_another_project(pytester: pytest.Pytester) -> None:
-    _write_suppressions(pytester.path, "")
-    (pytester.path / "sub").mkdir()
-    result = pytester.runpytest("--clastogen", "--rootdir=sub")
-
-    assert result.ret == pytest.ExitCode.NO_TESTS_COLLECTED, result.stderr.str()
-
-
-def test_clastogen_dir_next_to_unmarked_tests_is_fine(pytester: pytest.Pytester) -> None:
-    sub = _nested_project(pytester)
-    (sub / "test_a.py").write_text("def test_a(): pass\n")
-    result = pytester.runpytest("--clastogen")
-
-    assert result.ret == pytest.ExitCode.OK
-
-
-def test_clastogen_dir_of_a_path_argument_fails_even_when_the_rootdir_has_one(pytester: pytest.Pytester) -> None:
-    pytester.makeini("[pytest]\n")
-    _write_suppressions(pytester.path, "")
-    (pytester.path / "sub").mkdir()
-    _write_suppressions(pytester.path / "sub", "")
-    (pytester.path / "sub" / "test_a.py").write_text("def test_a(): pass\n")
-    result = pytester.runpytest("--clastogen", "sub")
-
-    assert result.ret == pytest.ExitCode.USAGE_ERROR
-    result.stderr.fnmatch_lines(["*sub*.clastogen*is ignored*"])
-
-
-def test_clastogen_dir_in_the_rootdir_is_not_reported(pytester: pytest.Pytester) -> None:
-    pytester.makeini("[pytest]\n")
-    _write_suppressions(pytester.path, "")
-    (pytester.path / "sub").mkdir()
-    (pytester.path / "sub" / "test_a.py").write_text("def test_a(): pass\n")
-    result = pytester.runpytest("--clastogen", "sub")
-
-    assert result.ret == pytest.ExitCode.OK
-
-
-def test_clastogen_dir_of_the_invocation_dir_without_arguments_fails(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+def test_clastogen_dir_root_and_path_rules(
+    pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytester.makeini("[pytest]\n")
-    sub = pytester.path / "sub"
-    sub.mkdir()
-    _write_suppressions(sub, "")
-    (sub / "test_a.py").write_text("def test_a(): pass\n")
-    monkeypatch.chdir(sub)
-    result = pytester.runpytest_inprocess("--clastogen")
+    # Outside rootdir belongs to another project.
+    p1 = tmp_path / "p_outside"
+    _write_suppressions(p1, "")
+    (p1 / "sub").mkdir()
+    assert pytester.runpytest("--clastogen", f"--rootdir={p1 / 'sub'}", str(p1 / "sub")).ret == (
+        pytest.ExitCode.NO_TESTS_COLLECTED
+    )
 
-    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    # Path argument with its own .clastogen/ fails even when rootdir also has one.
+    p2 = tmp_path / "p_path_arg"
+    _write_suppressions(p2, "")
+    (p2 / "pytest.ini").write_text("[pytest]\n")
+    (p2 / "sub").mkdir()
+    _write_suppressions(p2 / "sub", "")
+    (p2 / "sub" / "test_a.py").write_text("def test_a(): pass\n")
+    res_arg = pytester.runpytest("--clastogen", f"--rootdir={p2}", str(p2 / "sub"))
+    assert res_arg.ret == pytest.ExitCode.USAGE_ERROR
+    res_arg.stderr.fnmatch_lines(["*sub*.clastogen*is ignored*"])
+
+    # Only rootdir .clastogen/ is accepted.
+    p3 = tmp_path / "p_root_only"
+    _write_suppressions(p3, "")
+    (p3 / "pytest.ini").write_text("[pytest]\n")
+    (p3 / "sub").mkdir()
+    (p3 / "sub" / "test_a.py").write_text("def test_a(): pass\n")
+    assert pytester.runpytest("--clastogen", f"--rootdir={p3}", str(p3 / "sub")).ret == pytest.ExitCode.OK
+
+    # Symlinked rootdir is resolved before comparison.
+    link = p3.parent / "p_root_only_link"
+    link.symlink_to(p3, target_is_directory=True)
+    assert pytester.runpytest("--clastogen", f"--rootdir={link}", str(link / "sub")).ret == pytest.ExitCode.OK
+
+    # Invocation directory without args fails when it contains an ignored .clastogen/.
+    p4 = tmp_path / "p_cwd"
+    sub4 = p4 / "sub"
+    sub4.mkdir(parents=True)
+    (p4 / "pytest.ini").write_text("[pytest]\n")
+    _write_suppressions(sub4, "")
+    (sub4 / "test_a.py").write_text("def test_a(): pass\n")
+    monkeypatch.chdir(sub4)
+    assert pytester.runpytest_inprocess("--clastogen").ret == pytest.ExitCode.USAGE_ERROR
 
 
-def test_a_symlinked_rootdir_is_not_reported(pytester: pytest.Pytester) -> None:
-    _write_suppressions(pytester.path, "")
-    link = pytester.path.parent / f"{pytester.path.name}_link"
-    link.symlink_to(pytester.path, target_is_directory=True)
-    result = pytester.runpytest("--clastogen", f"--rootdir={link}")
-
-    assert result.ret != pytest.ExitCode.USAGE_ERROR
-
-
-def _nested_project(pytester: pytest.Pytester) -> Path:
-    pytester.makeini("[pytest]\n")
-    sub = pytester.path / "tests" / "sub"
+def _nested_project(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "pytest.ini").write_text("[pytest]\n")
+    sub = root / "tests" / "sub"
     sub.mkdir(parents=True)
     _write_suppressions(sub, "")
     (sub / "test_a.py").write_text(
@@ -181,93 +159,64 @@ def _nested_project(pytester: pytest.Pytester) -> Path:
     return sub
 
 
-@pytest.mark.parametrize("args", [(), ("tests",)], ids=["no_args", "tests_arg"])
-def test_clastogen_dir_between_a_test_and_the_rootdir_fails(pytester: pytest.Pytester, args: tuple[str, ...]) -> None:
-    _nested_project(pytester)
-    result = pytester.runpytest("--clastogen", *args)
+def test_nested_clastogen_dir_rules(pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Unit check: nested check triggers only inside rootpath regardless of depth.
+    for depth, inside in ((1, True), (3, True), (2, False)):
+        root = tmp_path / f"unit_{depth}_{inside}" / "root"
+        parent = (root if inside else root.parent) / "nested"
+        (parent / ".clastogen").mkdir(parents=True)
+        directory = parent.joinpath(*(["sub"] * depth))
+        cfg = Mock(rootpath=root)
+        if inside:
+            with pytest.raises(pytest.UsageError, match="ignored"):
+                validation._check_nested_clastogen_dirs(cfg, {directory})
+        else:
+            validation._check_nested_clastogen_dirs(cfg, {directory})
 
-    assert result.ret == pytest.ExitCode.USAGE_ERROR
-    result.stderr.fnmatch_lines(["*sub*.clastogen*is ignored*"])
+    # Unmarked nested test is fine.
+    p_unmarked = tmp_path / "p_unmarked"
+    sub_u = _nested_project(p_unmarked)
+    (sub_u / "test_a.py").write_text("def test_a(): pass\n")
+    assert pytester.runpytest("--clastogen", f"--rootdir={p_unmarked}", str(p_unmarked)).ret == pytest.ExitCode.OK
 
+    # Marked nested test fails with no args, path arg, and from a subdirectory.
+    p_nested = tmp_path / "p_nested"
+    _nested_project(p_nested)
+    for args in ((str(p_nested),), (str(p_nested / "tests"),)):
+        res = pytester.runpytest("--clastogen", f"--rootdir={p_nested}", *args)
+        assert res.ret == pytest.ExitCode.USAGE_ERROR, args
+        res.stderr.fnmatch_lines(["*sub*.clastogen*is ignored*"])
 
-def test_clastogen_dir_between_a_test_and_the_rootdir_fails_from_a_subdirectory(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _nested_project(pytester)
-    monkeypatch.chdir(pytester.path / "tests")
-    result = pytester.runpytest_inprocess("--clastogen")
-
-    assert result.ret == pytest.ExitCode.USAGE_ERROR
-
-
-def test_only_the_rootdir_clastogen_dir_is_fine_for_nested_tests(pytester: pytest.Pytester) -> None:
-    pytester.makeini("[pytest]\n")
-    _write_suppressions(pytester.path, "")
-    sub = pytester.path / "tests" / "sub"
-    sub.mkdir(parents=True)
-    (sub / "test_a.py").write_text("def test_a(): pass\n")
-    result = pytester.runpytest("--clastogen")
-
-    assert result.ret == pytest.ExitCode.OK
-
-
-def test_nested_check_holds_with_a_symlinked_rootdir(pytester: pytest.Pytester) -> None:
-    _write_suppressions(pytester.path, "")
-    sub = pytester.path / "tests"
-    sub.mkdir()
-    (sub / "test_a.py").write_text("def test_a(): pass\n")
-    link = pytester.path.parent / f"{pytester.path.name}_nested_link"
-    link.symlink_to(pytester.path, target_is_directory=True)
-    result = pytester.runpytest("--clastogen", f"--rootdir={link}", str(link / "tests"))
-
-    assert result.ret == pytest.ExitCode.OK
+    monkeypatch.chdir(p_nested / "tests")
+    assert pytester.runpytest_inprocess("--clastogen").ret == pytest.ExitCode.USAGE_ERROR
 
 
-def test_nested_clastogen_dir_fails_the_marked_test_under_xdist(pytester: pytest.Pytester) -> None:
-    sub = _nested_project(pytester)
+def test_clastogen_dir_under_xdist(pytester: pytest.Pytester, tmp_path: Path) -> None:
+    p_bad = tmp_path / "xdist_bad"
+    sub = _nested_project(p_bad)
     (sub / "test_a.py").write_text(
         'import pytest\n@pytest.mark.clastogen(target="test_a:P")\ndef test_a(): print("BODY RAN")\nP = "x"\n'
     )
-    result = pytester.runpytest("--clastogen", "-n", "2")
+    res_bad = pytester.runpytest("--clastogen", "-n", "2", f"--rootdir={p_bad}", str(p_bad))
+    assert res_bad.ret == pytest.ExitCode.TESTS_FAILED
+    assert "is ignored" in res_bad.stdout.str()
+    assert "BODY RAN" not in res_bad.stdout.str()
 
-    assert result.ret == pytest.ExitCode.TESTS_FAILED
-    out = result.stdout.str()
-    assert "is ignored" in out
-    assert "BODY RAN" not in out
-
-
-def test_clastogen_dir_next_to_unmarked_tests_is_fine_under_xdist(pytester: pytest.Pytester) -> None:
-    sub = pytester.path / "tests" / "sub"
-    sub.mkdir(parents=True)
-    pytester.makeini("[pytest]\n")
-    _write_suppressions(sub, "")
-    (sub / "test_a.py").write_text("def test_a(): pass\n")
-    (pytester.path / "test_b.py").write_text(
+    # Unmarked nested dir, clean rootdir, and non-test dirs with .clastogen/ all pass under xdist.
+    p_ok = tmp_path / "xdist_ok"
+    sub_ok = p_ok / "tests" / "sub"
+    sub_ok.mkdir(parents=True)
+    (p_ok / "pytest.ini").write_text("[pytest]\n")
+    _write_suppressions(p_ok, "")
+    _write_suppressions(sub_ok, "")
+    (sub_ok / "test_a.py").write_text("def test_a(): pass\n")
+    (p_ok / "docs").mkdir()
+    _write_suppressions(p_ok / "docs", "")
+    (p_ok / "conftest_only").mkdir()
+    (p_ok / "conftest_only" / "conftest.py").write_text("")
+    _write_suppressions(p_ok / "conftest_only", "")
+    (p_ok / "test_b.py").write_text(
         'import pytest\n@pytest.mark.clastogen(target="test_b:P")\ndef test_b(): pass\nP = "x"\n'
     )
-    result = pytester.runpytest("--clastogen", "-n", "2")
-
-    assert result.ret == pytest.ExitCode.OK, result.stdout.str()
-
-
-def test_clean_layout_passes_under_xdist(pytester: pytest.Pytester) -> None:
-    pytester.makeini("[pytest]\n")
-    _write_suppressions(pytester.path, "")
-    (pytester.path / "tests").mkdir()
-    (pytester.path / "tests" / "test_a.py").write_text("def test_a(): pass\n")
-    result = pytester.runpytest("--clastogen", "-n", "2")
-
-    assert result.ret == pytest.ExitCode.OK
-
-
-def test_clastogen_dir_without_tests_is_fine_under_xdist(pytester: pytest.Pytester) -> None:
-    pytester.makeini("[pytest]\n")
-    (pytester.path / "docs").mkdir()
-    _write_suppressions(pytester.path / "docs", "")
-    (pytester.path / "conftest_only").mkdir()
-    (pytester.path / "conftest_only" / "conftest.py").write_text("")
-    _write_suppressions(pytester.path / "conftest_only", "")
-    (pytester.path / "test_a.py").write_text("def test_a(): pass\n")
-    result = pytester.runpytest("--clastogen", "-n", "2")
-
-    assert result.ret == pytest.ExitCode.OK
+    res_ok = pytester.runpytest("--clastogen", "-n", "2", f"--rootdir={p_ok}", str(p_ok))
+    assert res_ok.ret == pytest.ExitCode.OK, res_ok.stdout.str()

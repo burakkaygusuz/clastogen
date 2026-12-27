@@ -40,24 +40,35 @@ def binom_cdf(n: int, c: int, p: float) -> float:
 def fixed_sample_size(config: SPRTConfig) -> tuple[int, int] | None:
     """Smallest (n, c) of a one-sided binomial test with the SPRT's error rates: KILLED if passes <= c.
 
-    Requires P(passes <= c | p0) <= alpha and P(passes > c | p1) <= beta. Only c <= the largest alpha-feasible
-    cutoff is allowed and a larger c only helps beta, so each n costs one pass; c is then the smallest feasible.
-    Returns None past MAX_FIXED_N, which bounds the O(n^2) scan.
+    Track the lowest cutoff satisfying beta. Adding one Bernoulli trial raises it by at most one.
+    At a fixed cutoff c, the CDF loses p * P(X_n=c). Raising c instead gains (1-p) * P(X_n=c+1).
+    Use relaxed bounds for this screen, then verify potential solutions with the original log-space sums.
     """
-    for n in range(1, MAX_FIXED_N + 1):
-        cutoff, cum = None, 0.0
-        for c in range(n):
-            cum += _pmf(n, c, config.p0)
-            if cum > config.alpha:
-                break
-            cutoff = c
-        if cutoff is None:
+    guard = 1e-8  # Allow for accumulated roundoff over at most MAX_FIXED_N steps.
+    c = 0
+    f0 = f1 = 1.0
+    for n in range(MAX_FIXED_N):
+        loss0 = config.p0 * _pmf(n, c, config.p0)
+        loss1 = config.p1 * _pmf(n, c, config.p1)
+        if 1 - (f1 - loss1) > config.beta + guard:
+            ratio = (n - c) / (c + 1)
+            f0 += ratio * loss0
+            f1 += ratio * loss1
+            c += 1
+        else:
+            f0 -= loss0
+            f1 -= loss1
+        if f0 > config.alpha + guard:
             continue
-        cum = 0.0
-        for c in range(cutoff + 1):
-            cum += _pmf(n, c, config.p1)
-            if 1 - cum <= config.beta:
-                return n, c
+
+        alpha = power = 0.0
+        for cutoff in range(n + 1):
+            alpha += _pmf(n + 1, cutoff, config.p0)
+            if alpha > config.alpha:
+                break
+            power += _pmf(n + 1, cutoff, config.p1)
+            if 1 - power <= config.beta:
+                return n + 1, cutoff
     return None
 
 
@@ -66,7 +77,7 @@ class SPRT:
 
     def __init__(self, config: SPRTConfig) -> None:
         self.config = config
-        self.threshold_a = math.log((1.0 - config.beta) / config.alpha)
+        self.threshold_a = math.log1p(-config.beta) - math.log(config.alpha)
         self.threshold_b = math.log(config.beta / (1.0 - config.alpha))
         self.llr_pass = math.log(config.p1 / config.p0)
         self.llr_fail = math.log((1.0 - config.p1) / (1.0 - config.p0))
@@ -74,9 +85,8 @@ class SPRT:
     def run_evaluator(self, evaluator: Callable[[], bool]) -> SPRTResult:
         """Executes evaluator dynamically until a decision is reached or max_steps is exhausted."""
         cumulative_llr = 0.0
-        decision = Decision.INCONCLUSIVE
-        step = 0
         passes = 0
+        step = 0
         while step < self.config.max_steps:
             step += 1
             outcome = check_outcome(evaluator())
@@ -88,6 +98,8 @@ class SPRT:
             if cumulative_llr <= self.threshold_b:
                 decision = Decision.SURVIVED
                 break
+        else:
+            decision = Decision.INCONCLUSIVE
 
         logger.debug("SPRT %s after %d step(s) (LLR=%.3f)", decision.value, step, cumulative_llr)
         return SPRTResult(decision=decision, sample_count=step, cumulative_llr=cumulative_llr, passes=passes)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 
 import pytest
 
@@ -17,8 +18,8 @@ def test_probe():
 FAILING_WEAK = WEAK.replace("assert agent.PROMPT", "assert not agent.PROMPT")
 
 
-def _tests_per_target(pytester: pytest.Pytester, *args: str) -> dict[str, int]:
-    json_out = pytester.path / "out.json"
+def _tests_per_target(pytester: pytest.Pytester, out_name: str, *args: str) -> dict[str, int]:
+    json_out = pytester.path / out_name
     pytester.runpytest_subprocess("--clastogen", f"--clastogen-json={json_out}", *args)
     return json.loads(json_out.read_text(encoding="utf-8"))["tests_per_target"]
 
@@ -29,26 +30,47 @@ def suite(pytester: pytest.Pytester, subprocess_env: None) -> pytest.Pytester:
     return pytester
 
 
-def test_t_counts_the_marked_tests_of_a_target_and_not_probes(suite: pytest.Pytester) -> None:
-    assert _tests_per_target(suite) == {"agent:PROMPT": 2}
-
-
-def test_t_counts_only_tests_that_survive_deselection(suite: pytest.Pytester) -> None:
-    assert _tests_per_target(suite, "-k", "strong") == {"agent:PROMPT": 1}
+def test_t_counts_marked_tests_excluding_probes_and_deselected(suite: pytest.Pytester) -> None:
+    assert _tests_per_target(suite, "all.json") == {"agent:PROMPT": 2}
+    assert _tests_per_target(suite, "k.json", "-k", "strong") == {"agent:PROMPT": 1}
 
 
 def test_t_counts_only_the_last_failed_tests_with_lf(pytester: pytest.Pytester, subprocess_env: None) -> None:
     pytester.makepyfile(agent=AGENT, test_a_strong=STRONG, test_b_weak=FAILING_WEAK)
     pytester.runpytest_subprocess()
-    assert _tests_per_target(pytester, "--lf") == {"agent:PROMPT": 1}
+    assert _tests_per_target(pytester, "lf.json", "--lf") == {"agent:PROMPT": 1}
 
 
-def test_t_is_the_same_under_xdist_loadfile(suite: pytest.Pytester) -> None:
-    assert _tests_per_target(suite, "-n", "2", "--dist", "loadfile") == {"agent:PROMPT": 2}
+def test_xdist_alpha_split_and_verdict_parity(suite: pytest.Pytester) -> None:
+    serial_out = suite.path / "serial.json"
+    parallel_out = suite.path / "parallel.json"
+    each_out = suite.path / "each.json"
 
+    r_serial = suite.runpytest_subprocess("--clastogen", f"--clastogen-json={serial_out}")
+    r_parallel = suite.runpytest_subprocess(
+        "--clastogen", f"--clastogen-json={parallel_out}", "-n", "2", "--dist", "loadfile"
+    )
+    r_each = suite.runpytest_subprocess("--clastogen", f"--clastogen-json={each_out}", "-n", "2", "--dist", "each")
+    assert r_serial.ret == r_parallel.ret == r_each.ret == pytest.ExitCode.OK
 
-def test_t_is_multiplied_by_the_worker_count_under_dist_each(suite: pytest.Pytester) -> None:
-    assert _tests_per_target(suite, "-n", "2", "--dist", "each") == {"agent:PROMPT": 4}
+    serial = json.loads(serial_out.read_text(encoding="utf-8"))
+    parallel = json.loads(parallel_out.read_text(encoding="utf-8"))
+    each = json.loads(each_out.read_text(encoding="utf-8"))
+
+    assert parallel["tests_per_target"] == {"agent:PROMPT": 2}
+    assert each["tests_per_target"] == {"agent:PROMPT": 4}
+
+    def verdicts(data: Mapping[str, list[dict[str, str]]]) -> dict[str, str]:
+        return {r["mutant_id"]: r["status"] for r in data["results"]}
+
+    assert verdicts(parallel) == verdicts(serial)
+    assert {b["test_id"].split("::")[-1] for b in parallel["baselines"]} == {"test_strong", "test_weak"}
+    assert parallel["constraint_coverage"] == serial["constraint_coverage"]
+    assert serial["unmutated_sentences"] == [{"target": "agent:PROMPT", "sentence": "Keep the tone warm and friendly."}]
+    assert parallel["unmutated_sentences"] == serial["unmutated_sentences"]
+    assert parallel["by_operator"] == serial["by_operator"]
+    assert parallel["mutation_score"] == serial["mutation_score"] == 100.0
+    assert serial["calls"] < parallel["calls"]
 
 
 def test_a_bad_target_fails_its_test_and_not_the_session_under_xdist(

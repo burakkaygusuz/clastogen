@@ -1,7 +1,7 @@
 [project]
 name = "clastogen"
 version = "0.13.1"
-description = "Mutation testing for LLM evals: breaks your system prompt and checks if your pytest evals notice"
+description = "A pytest plugin that checks whether your tests catch mistakes in an AI agent’s system prompt"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Burak Kaygusuz" }]
@@ -40,13 +40,13 @@ packages = ["src/clastogen"]
 include = ["/src", "/README.md", "/LICENSE", "/pyproject.toml"]
 
 [project.entry-points.pytest11]
-clastogen = "clastogen.plugin"
+clastogen = "clastogen.pytest_plugin.plugin"
 
 [dependency-groups]
 dev = [
     "anthropic>=2.25.0",
     "httpx>=0.29.0",
-    "hypothesis>=6.177.3",
+    "hypothesis>=6.179.0",
     "openai>=3.76.1",
     "pytest-check>=3.2.0",
     "coverage>=7.18.0",

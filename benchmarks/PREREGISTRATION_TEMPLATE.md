@@ -1,52 +1,51 @@
-# Pre-registration template
+# Plan a benchmark study
 
-Copy this file to `benchmarks/<study>/PREREGISTRATION.md` and fill it in. Commit it **before the first paid model call**.
-A result is published only if its pre-registration commit is older than its first run file. Delete the hints in italics.
+Copy this template to `benchmarks/<study>/PREREGISTRATION.md`. Replace the italic prompts with your answers. **Commit the plan before the first paid model call.** Publish a result only if the plan’s commit predates the first run file.
 
 ## Question
 
-_One sentence, answerable with yes or no. One claim per pre-registration._
+_Write one question you can answer with yes or no. Use a separate plan for each claim._
 
 ## Claim this supports
 
-_The sentence of the README, a PR or a release note that this result backs. A feature with no claim needs no study._
+_Quote the claim from the README, pull request or release notes. A feature without a claim needs no study._
 
 ## Material
 
-- **Prompts**: _where each comes from (public URL and commit, or the owner), and its licence. Prompt texts that may not be redistributed stay out of the repo; give a hash instead._
-- **Evals**: _who wrote them, from what source, and whether the author saw any mutant. Evals written by the person who wrote the mutants or probes are marked "not independent" in the result._
-- **Oracle**: _the probes that judge each survivor (blind spot or equivalent), who wrote them, how many samples. A result without oracle labels is published as "unvalidated"._
-- **Mutants**: _built-in operators, custom mutants (who wrote them), `max_mutants`._
+- **Prompts.** _Give the public URL and commit or name the owner. Include the license. If you cannot redistribute a prompt, provide its hash and keep the text out of the repository._
+- **Tests.** _Who wrote them? What did they use? Had they seen any mutants? If the test author also wrote the mutants or probes, mark the tests “not independent” in the results._
+- **Oracle.** _Describe the probes that distinguish missed behavior changes from equivalent mutants. Name the authors and sample counts. Mark results without oracle labels “unvalidated”._
+- **Mutants.** _List built-in operators, custom mutants, their authors and the value of `max_mutants`._
 
 ## Setup
 
-- **Model and provider pin**: _e.g. `openrouter/deepseek/deepseek-v4.1-flash`, `deepinfra/fp8`._
-- **Clastogen commit**: _hash. The working tree is clean._
-- **Settings that differ from the defaults** (`max_steps`, `delta`, `alpha`, `p0`): _list them, or "none"._
-- **Runs**: _number of serial runs, and the oracle labelling count._
+- **Model and provider.** _Record the exact model and provider pin._
+- **Code.** _Record the Clastogen commit and confirm that the working tree is clean._
+- **Settings.** _List changes to defaults such as `max_steps`, `delta`, `alpha` and `p0`. Write “none” if you use all defaults._
+- **Runs.** _How many serial runs and independent rounds of oracle labeling will you use?_
 
 ## Budget
 
-- **Expected calls and cost**: _from `pytest --clastogen --collect-only`, with the price per call and where it comes from._
-- **Hard ceiling**: _a number in dollars. The study stops there and reports what it has._
+- **Estimate.** _Run `pytest --clastogen --collect-only`. Include original tests, requests per trial, repeats and probes. Record the estimated cost and the source of the price per call._
+- **Limit.** _Set a dollar amount. Stop there and report the data collected so far._
 
 ## Measures
 
-_Each measure with its exact definition: the Mutation Score, the confusion table against the oracle, the kill share per mutant, and the denominators. Say what counts as borderline or unlabelled and that it stays out of the denominator._
+_Define the mutation score, the table comparing verdicts with oracle labels, and the share of runs that kill each mutant. Give each denominator. Define borderline and unlabelled cases and exclude them from the relevant denominator._
 
 ## Decision rule
 
-_A mechanical rule applied to the published summary files, for example "operator X is removed if ... in both runs". Say what each outcome means for the claim, including the outcome that refutes it. No criterion may be added after the first run._
+_Write a rule someone else can apply to the published summaries. State which outcome supports the claim and which refutes it. Do not add criteria after the first run._
 
 ## Validity checks
 
-- Baselines are stable in every run (no rejected or noisy baseline), or the affected tests are named.
-- Every mutant ID in the oracle appears in the runs, and the reverse.
-- _Anything else that would make the result meaningless if it failed._
+- Identify any tests with rejected or noisy baselines in each run.
+- Check that the oracle and each run contain exactly the same mutant IDs.
+- _List any other checks whose failure would invalidate the result._
 
 ## Publication
 
-- **Raw files**: _where `run_NN.*` and the oracle labels are stored (committed, or a release asset with a hash)._
-- **Deviations**: any change after the first run goes in a dated "Deviations" section of the result with the reason, never in this file.
-- **Failed and invalid runs** are listed in the result, with why they are invalid.
-- **Limitations**: _one model, one provider, N prompts, who wrote the evals, and what the result cannot say._
+- _Say where readers can find the raw `run_NN.*` files and oracle labels. Commit them or provide release assets with hashes._
+- Record changes after the first run in a dated **Deviations** section of the results. Explain each change. Keep the original plan unchanged.
+- List failed and invalid runs and explain why each failed.
+- _State what the study cannot establish. Consider the models, providers, prompts and authors involved._

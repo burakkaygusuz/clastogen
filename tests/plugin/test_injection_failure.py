@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from types import ModuleType
+from unittest.mock import patch
 
 import pytest
 
@@ -37,7 +38,10 @@ def test_frozen():
 def test_prompt_injection_scans_modules_once_per_mutant(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from clastogen.core.models import Mutant
+    from clastogen.execution import runner
     from clastogen.mutation import injection
+    from clastogen.stats.sprt import SPRT, SPRTConfig
 
     scans: list[str] = []
     real_scan = injection._aliasing_modules
@@ -61,3 +65,10 @@ def test_runs_many_trials():
     result = pytester.runpytest_inprocess("--clastogen")
     result.assert_outcomes(passed=1)
     assert len(scans) == 3
+
+    mutant = Mutant.create("app:SYSTEM_PROMPT", "delete_constraint", "a", "", "", "delete")
+    with patch.object(runner, "inject_prompt") as inject:
+        record = runner._evaluate_mutant("t", lambda: True, mutant, SPRT(SPRTConfig(max_steps=5)))
+        inject.assert_called_once()
+        assert record.sample_count
+        assert record.sample_count <= 5

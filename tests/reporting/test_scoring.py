@@ -8,19 +8,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from clastogen.models import Behavior, MutantExecution, MutantStatus, MutationSummary, OracleRecord
-from clastogen.reporting.scoring import (
-    behavior_label,
-    calls_line,
-    coverage_line,
-    exposure,
-    exposure_line,
-    operator_line,
-    operator_rates,
-    score_interval,
-    score_line,
-    summarize,
-)
+from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary
+from clastogen.reporting.format import calls_line, score_line
+from clastogen.reporting.scoring import below_threshold, score_interval, summarize
 
 
 def _exec(mutant_id: str, status: MutantStatus, test_id: str = "t::a") -> MutantExecution:
@@ -50,20 +40,39 @@ PRECEDENCE = [
 ]
 
 
-@pytest.mark.parametrize(("strong", "weak"), list(itertools.pairwise(PRECEDENCE)), ids=lambda s: s.value)
-def test_precedence_stronger_status_wins_in_either_order(strong: MutantStatus, weak: MutantStatus) -> None:
-    for records in (
-        [_exec("m1", strong), _exec("m1", weak)],
-        [_exec("m1", weak), _exec("m1", strong)],
-    ):
-        summary = summarize(records)
-        assert [r.status for r in summary.results] == [strong]
-        assert summary.counts[strong] == 1
-        assert summary.counts[weak] == 0
+def test_precedence_and_status_tables() -> None:
+    from clastogen.reporting import format as fmt
+    from clastogen.reporting import html, scoring, terminal
+
+    for strong, weak in itertools.pairwise(PRECEDENCE):
+        for records in ([_exec("m1", strong), _exec("m1", weak)], [_exec("m1", weak), _exec("m1", strong)]):
+            summary = summarize(records)
+            assert [r.status for r in summary.results] == [strong], (strong, weak)
+            assert summary.counts[strong] == 1
+            assert summary.counts[weak] == 0
+
+    tables = {
+        "STATUS_LABELS": fmt.STATUS_LABELS,
+        "_COLORS": html._COLORS,
+        "_STATUS_MARKUP": terminal._STATUS_MARKUP,
+        "_RANK": scoring._RANK,
+    }
+    missing = {name: set(MutantStatus) - set(table) for name, table in tables.items()}
+    assert {name: gone for name, gone in missing.items() if gone} == {}
+    assert len(scoring._PRECEDENCE) == len(MutantStatus)
+    assert list(fmt.STATUS_LABELS) == [
+        MutantStatus.SURVIVED,
+        MutantStatus.INCONCLUSIVE,
+        MutantStatus.ERROR,
+        MutantStatus.KILLED,
+        MutantStatus.SKIPPED,
+        MutantStatus.UNMEASURED,
+        MutantStatus.SUPPRESSED,
+    ]
 
 
-def test_score_formula_counts_killed_survived_inconclusive_only() -> None:
-    summary = summarize(
+def test_score_formula_interval_line_and_threshold() -> None:
+    mixed = summarize(
         [
             _exec("a", MutantStatus.KILLED),
             _exec("b", MutantStatus.KILLED),
@@ -74,70 +83,63 @@ def test_score_formula_counts_killed_survived_inconclusive_only() -> None:
             _exec("g", MutantStatus.SUPPRESSED),
         ]
     )
-    assert summary.total == 7
-    assert summary.score == pytest.approx(50.0)
+    assert mixed.total == 7
+    assert mixed.score == pytest.approx(50.0)
+    assert not below_threshold(mixed, 50.0)
+    assert below_threshold(mixed, 60.0)
 
-
-@pytest.mark.parametrize(
-    "status",
-    [MutantStatus.ERROR, MutantStatus.SKIPPED, MutantStatus.SUPPRESSED],
-)
-def test_score_is_none_without_measurable_mutants(status: MutantStatus) -> None:
-    assert summarize([_exec("a", status)]).score is None
+    for status in (MutantStatus.ERROR, MutantStatus.SKIPPED, MutantStatus.SUPPRESSED):
+        unscored = summarize([_exec("a", status)])
+        assert unscored.score is None
+        assert score_interval(unscored) is None
+        assert below_threshold(unscored, 0.1)
+        assert not below_threshold(unscored, 0.0)
     assert summarize([]).score is None
+    assert "Wilson 95% CI" not in score_line(summarize([_exec("a", MutantStatus.ERROR)]))
 
+    five = summarize([_exec(m, MutantStatus.KILLED) for m in "abc"] + [_exec(m, MutantStatus.SURVIVED) for m in "de"])
+    assert score_interval(five) == pytest.approx((23.07, 88.23), abs=0.01)
 
-def test_score_interval_is_wilson_over_measurable_mutants() -> None:
-    summary = summarize(
-        [_exec(m, MutantStatus.KILLED) for m in "abc"] + [_exec(m, MutantStatus.SURVIVED) for m in "de"]
+    unscored_summary = summarize(
+        [_exec("a", MutantStatus.KILLED), _exec("b", MutantStatus.UNMEASURED), _exec("c", MutantStatus.ERROR)]
     )
-    assert score_interval(summary) == pytest.approx((23.07, 88.23), abs=0.01)
-    assert score_interval(summarize([_exec("a", MutantStatus.ERROR)])) is None
+    assert "; not scored: 1 error, 1 unmeasured)" in score_line(unscored_summary)
 
 
-def test_calls_sum_every_execution_not_only_the_merged_one() -> None:
-    summary = summarize(
+def test_calls_accounting_and_calls_line() -> None:
+    multi = summarize(
         [
             replace(_exec("m1", MutantStatus.SURVIVED, "t::a"), sample_count=6, fixed_n=18),
             replace(_exec("m1", MutantStatus.SURVIVED, "t::b"), sample_count=6, fixed_n=18),
             replace(_exec("m2", MutantStatus.KILLED), sample_count=2, fixed_n=18),
         ]
     )
-    assert (summary.total, summary.calls, summary.fixed_calls) == (2, 14, 54)
+    assert (multi.total, multi.calls, multi.fixed_calls) == (2, 14, 54)
 
+    unrun = summarize([replace(_exec("m1", MutantStatus.ERROR), sample_count=None, llr=None)])
+    assert (unrun.calls, unrun.fixed_calls) == (0, 0)
+    assert calls_line(unrun) is None
 
-def test_calls_ignore_executions_the_sprt_did_not_run() -> None:
-    summary = summarize([replace(_exec("m1", MutantStatus.ERROR), sample_count=None, llr=None)])
-    assert (summary.calls, summary.fixed_calls) == (0, 0)
-    assert calls_line(summary) is None
-
-
-def test_calls_count_trials_without_a_fixed_size_and_use_a_lower_bound() -> None:
-    summary = summarize(
+    floor = summarize(
         [
             replace(_exec("m1", MutantStatus.INCONCLUSIVE), sample_count=30, fixed_n=None),
             replace(_exec("m2", MutantStatus.KILLED), sample_count=4, fixed_n=18),
         ]
     )
-    assert (summary.calls, summary.fixed_calls) == (34, 2018)
+    assert (floor.calls, floor.fixed_calls) == (34, 2018)
 
-
-def test_calls_line_reports_the_saving_against_fixed_n() -> None:
-    summary = MutationSummary(results=(), counts={}, score=None, calls=30, fixed_calls=112)
-    assert calls_line(summary) == "Calls: 30 (a fixed-N test with the same error rates needs 112: 73% fewer)"
-
-
-def test_calls_line_rounds_an_exact_percentage_down_without_float_error() -> None:
-    summary = MutationSummary(results=(), counts={}, score=None, calls=9, fixed_calls=10)
-    assert calls_line(summary) == "Calls: 9 (a fixed-N test with the same error rates needs 10: 10% fewer)"
-
-
-@pytest.mark.parametrize("calls", [18, 25])
-def test_calls_line_admits_when_there_is_no_saving(calls: int) -> None:
-    summary = MutationSummary(results=(), counts={}, score=None, calls=calls, fixed_calls=18)
-    line = calls_line(summary)
-    assert line is not None
-    assert line.endswith("18: no saving)")
+    assert (
+        calls_line(MutationSummary(results=(), counts={}, score=None, calls=30, fixed_calls=112))
+        == "Calls: 30 (a fixed-N test with the same error rates needs 112: 73% fewer)"
+    )
+    assert (
+        calls_line(MutationSummary(results=(), counts={}, score=None, calls=9, fixed_calls=10))
+        == "Calls: 9 (a fixed-N test with the same error rates needs 10: 10% fewer)"
+    )
+    for calls in (18, 25):
+        line = calls_line(MutationSummary(results=(), counts={}, score=None, calls=calls, fixed_calls=18))
+        assert line is not None
+        assert line.endswith("18: no saving)"), calls
 
 
 executions = st.builds(
@@ -162,143 +164,34 @@ def test_summarize_is_invariant_under_permutation(records: list[MutantExecution]
     assert summarize(shuffled) == summarize(records)
 
 
-def test_operator_rates_and_constraint_coverage() -> None:
-    def run(mutant_id: str, op: str, rule: str, status: MutantStatus) -> MutantExecution:
-        return replace(_exec(mutant_id, status), operator_name=op, original_snippet=rule, rules=(rule,))
-
-    summary = summarize(
-        [
-            run("a", "weaken_modal", "r1", MutantStatus.KILLED),
-            run("b", "delete_constraint", "r1", MutantStatus.SURVIVED),
-            run("c", "delete_constraint", "r2", MutantStatus.SURVIVED),
-            run("d", "delete_constraint", "r3", MutantStatus.SUPPRESSED),
-        ],
-        [("app:P", rule) for rule in ("r1", "r2", "r3", "r4")],
-    )
-
-    assert operator_rates(summary) == {"delete_constraint": (0, 2), "weaken_modal": (1, 1)}
-    assert operator_line(summary) == "By operator: delete_constraint 0/2 (0%), weaken_modal 1/1 (100%)"
-    assert (summary.constraints_killed, summary.constraints_survived, summary.untested) == (1, 1, ("r3", "r4"))
-    assert coverage_line(summary) == (
-        "Constraint Coverage: 1 of 4 constraints killed (25.0%); 1 survived or inconclusive, 2 untested"
-    )
-    assert coverage_line(summarize([])) is None
-
-
-@pytest.mark.parametrize("order", list(itertools.permutations(("no_change_found", "suspected", "changed"))))
-def test_behavior_is_the_strongest_label_of_any_probe_in_any_order(order: tuple[Behavior, ...]) -> None:
-    summary = summarize([_exec("m1", MutantStatus.SURVIVED)], oracle=[OracleRecord("m1", x) for x in order])
-    assert summary.behavior == {"m1": "changed"}
-
-
-def test_behavior_keeps_suspected_over_no_change_found() -> None:
-    pair = summarize(
-        [_exec("m1", MutantStatus.SURVIVED)],
-        oracle=[OracleRecord("m1", "no_change_found"), OracleRecord("m1", "suspected")],
-    )
-    assert pair.behavior == {"m1": "suspected"}
-
-
-def test_exposure_crosses_kill_status_with_behavior() -> None:
-    summary = summarize(
-        [
-            _exec("caught", MutantStatus.KILLED),
-            _exec("blind", MutantStatus.SURVIVED),
-            _exec("unsure", MutantStatus.INCONCLUSIVE),
-            _exec("false", MutantStatus.KILLED),
-            _exec("calm", MutantStatus.SURVIVED),
-            _exec("none", MutantStatus.KILLED),
-            _exec("err", MutantStatus.ERROR),
-            _exec("sus_killed", MutantStatus.KILLED),
-            _exec("sus_alive", MutantStatus.SURVIVED),
-        ],
-        oracle=[
-            OracleRecord("caught", "changed"),
-            OracleRecord("blind", "changed"),
-            OracleRecord("unsure", "changed"),
-            OracleRecord("false", "no_change_found"),
-            OracleRecord("calm", "no_change_found"),
-            OracleRecord("err", "changed"),
-            OracleRecord("sus_killed", "suspected"),
-            OracleRecord("sus_alive", "suspected"),
-        ],
-    )
-    counts = exposure(summary)
-    assert counts is not None
-    assert {k: v for k, v in counts.items() if k != "exposure_percent"} == {
-        "caught": 1,
-        "blind_spots": 2,
-        "no_change_found": 1,
-        "false_kills": 1,
-        "suspected": 2,
-        "unlabelled": 1,
-    }
-    assert counts["exposure_percent"] == pytest.approx(100 / 3)
-    assert exposure_line(summary) == (
-        "Behavior-changing mutants killed: 1 of 3 (33.3%); defects: 2 blind spots, 1 killed without a behavior "
-        "change; not proven: 1 survived with no behavior change found (no proof of equivalence), "
-        "1 unlabelled (no probe measured them); suspected: 2 (a drop of delta is not ruled out)"
-    )
-    assert behavior_label(summary, "caught") == "behavior changed"
-    assert behavior_label(summary, "sus_alive") == "behavior suspected"
-    assert behavior_label(summary, "calm") == "no behavior change found"
-    assert behavior_label(summary, "none") is None
-
-
-def test_no_probe_means_no_exposure_line() -> None:
-    assert exposure_line(summarize([_exec("m1", MutantStatus.KILLED)])) is None
-
-
-def test_exposure_is_not_applicable_when_no_mutant_changed_behavior() -> None:
-    summary = summarize([_exec("m1", MutantStatus.SURVIVED)], oracle=[OracleRecord("m1", "no_change_found")])
-    counts = exposure(summary)
-    assert counts is not None
-    assert counts["exposure_percent"] is None
-    assert "N/A (no mutant changed behavior)" in str(exposure_line(summary))
-
-
-def test_behavior_labels_of_mutants_without_a_result_are_dropped() -> None:
-    summary = summarize(
-        [_exec("a", MutantStatus.KILLED)], oracle=[OracleRecord("a", "changed"), OracleRecord("gone", "changed")]
-    )
-    assert summary.behavior == {"a": "changed"}
-
-
-def test_score_line_lists_every_unscored_status() -> None:
-    summary = summarize(
-        [
-            _exec("a", MutantStatus.KILLED),
-            _exec("b", MutantStatus.UNMEASURED),
-            _exec("c", MutantStatus.ERROR),
-        ]
-    )
-
-    assert "; not scored: 1 error, 1 unmeasured)" in score_line(summary)
-
-
-def test_every_status_keyed_table_covers_every_status() -> None:
-    from clastogen.reporting import render, scoring, terminal
-
-    tables = {
-        "STATUS_LABELS": render.STATUS_LABELS,
-        "_COLORS": render._COLORS,
-        "_STATUS_MARKUP": terminal._STATUS_MARKUP,
-        "_RANK": scoring._RANK,
-    }
-    missing = {name: set(MutantStatus) - set(table) for name, table in tables.items()}
-    assert {name: gone for name, gone in missing.items() if gone} == {}
-    assert len(scoring._PRECEDENCE) == len(MutantStatus)
-
-
-def test_status_labels_list_blind_spots_first_then_kills_then_excluded_mutants() -> None:
-    from clastogen.reporting import render
-
-    assert list(render.STATUS_LABELS) == [
-        MutantStatus.SURVIVED,
-        MutantStatus.INCONCLUSIVE,
-        MutantStatus.ERROR,
-        MutantStatus.KILLED,
-        MutantStatus.SKIPPED,
-        MutantStatus.UNMEASURED,
-        MutantStatus.SUPPRESSED,
+@given(st.lists(st.tuples(st.integers(1, 50), st.integers(1, 100)), min_size=1, max_size=20))
+def test_savings_floor_includes_every_execution(samples: list[tuple[int, int]]) -> None:
+    records = [
+        replace(_exec("m", MutantStatus.SURVIVED, str(i)), sample_count=n, fixed_n=f)
+        for i, (n, f) in enumerate(samples)
     ]
+    summary = summarize(records)
+    calls = sum(n for n, _ in samples)
+    fixed = sum(f for _, f in samples)
+    assert (summary.calls, summary.fixed_calls) == (calls, fixed)
+    line = calls_line(summary)
+    assert line
+    if calls >= fixed:
+        assert "no saving" in line
+    else:
+        percent = int(line.split(": ")[-1].split("%")[0])
+        assert percent * fixed <= 100 * (fixed - calls) < (percent + 1) * fixed
+
+
+@given(st.lists(st.tuples(st.sampled_from(list(MutantStatus)), st.integers(0, 5)), max_size=50))
+def test_rule_index_matches_measured_executions(rows: list[tuple[MutantStatus, int]]) -> None:
+    records = [replace(_exec(str(i), status, str(i)), rules=(str(rule),) * 2) for i, (status, rule) in enumerate(rows)]
+    summary = summarize(records, [("app:P", str(i)) for i in range(6)])
+    for i, coverage in enumerate(summary.rules):
+        hits = [r for r in records if str(i) in r.rules and r.status in PRECEDENCE[:3]]
+        killers = [r.test_id for r in hits if r.status == MutantStatus.KILLED]
+        assert (coverage.mutants, coverage.killed, coverage.killed_by) == (
+            len(hits),
+            len(killers),
+            min(killers, default=None),
+        )

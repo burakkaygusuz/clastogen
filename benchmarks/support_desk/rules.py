@@ -7,36 +7,85 @@ rebuilt. Rules are the original snippets of the rule operators (section and exam
 """
 
 import json
-from pathlib import Path
-from typing import Any
+from typing import NotRequired, TypedDict
 
 import pi_client
 
-from clastogen.models import MutantExecution, MutantStatus
+from clastogen.core.models import MutantExecution, MutantStatus, RuleCoverage
 from clastogen.reporting.scoring import MERGE_NOTE, summarize
 
-HERE = Path(__file__).resolve().parent
-RESULTS = HERE / "results" / pi_client.MODEL.removeprefix("openrouter/").replace("/", "_")
+
+class RecordedExecution(TypedDict):
+    test_id: str
+    target: str
+    mutant_id: str
+    description: str
+    operator_name: str
+    original_snippet: str
+    mutated_snippet: str
+    status: str
+    sample_count: NotRequired[int | None]
+    llr: NotRequired[float | None]
+    error: NotRequired[str | None]
+    fixed_n: NotRequired[int | None]
+
+
+class RecordedResult(TypedDict):
+    target: str
+    original_snippet: str
+    operator_name: str
+
+
+class RecordedCoverage(TypedDict):
+    killed: int
+    total: int
+
+
+class RecordedRun(TypedDict):
+    executions: list[RecordedExecution]
+    results: list[RecordedResult]
+    constraint_coverage: RecordedCoverage
+
+
+class RuleRow(TypedDict):
+    rule: str
+    mutants: list[int]
+    killed: list[int]
+    killed_by: list[str]
+
+
+RESULTS = pi_client.RESULTS
 HEADING = "## Per-rule evidence"
 RULE_FREE_OPERATORS = ("delete_section", "delete_example")
 
 
-def rule_rows(runs: list[dict]) -> list[dict]:
-    per_run = []
+def rule_rows(runs: list[RecordedRun]) -> list[RuleRow]:
+    if not runs:
+        return []
+    per_run: list[dict[str, RuleCoverage]] = []
     for run in runs:
-        fields: list[dict[str, Any]] = [
-            {
-                **e,
-                "status": MutantStatus(e["status"]),
-                "rules": () if e["operator_name"].startswith(RULE_FREE_OPERATORS) else (e["original_snippet"],),
-            }
+        executions = [
+            MutantExecution(
+                test_id=e["test_id"],
+                target=e["target"],
+                mutant_id=e["mutant_id"],
+                description=e["description"],
+                operator_name=e["operator_name"],
+                original_snippet=e["original_snippet"],
+                mutated_snippet=e["mutated_snippet"],
+                status=MutantStatus(e["status"]),
+                sample_count=e.get("sample_count"),
+                llr=e.get("llr"),
+                error=e.get("error"),
+                fixed_n=e.get("fixed_n"),
+                rules=() if e["operator_name"].startswith(RULE_FREE_OPERATORS) else (e["original_snippet"],),
+            )
             for e in run["executions"]
         ]
-        executions = [MutantExecution(**f) for f in fields]
         rules = {
             (r["target"], r["original_snippet"])
             for r in run["results"]
-            if not r["operator_name"].startswith(("delete_section", "delete_example"))
+            if not r["operator_name"].startswith(RULE_FREE_OPERATORS)
         }
         summary = summarize(executions, rules)
         assert (summary.constraints_killed, summary.constraints_total) == (
@@ -44,7 +93,7 @@ def rule_rows(runs: list[dict]) -> list[dict]:
             run["constraint_coverage"]["total"],
         )
         per_run.append({r.rule: r for r in summary.rules})
-    rows = []
+    rows: list[RuleRow] = []
     for rule in per_run[0]:
         covs = [p[rule] for p in per_run]
         rows.append(
@@ -58,7 +107,7 @@ def rule_rows(runs: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: (sum(r["killed"]) > 0, r["rule"]))
 
 
-def markdown(rows: list[dict], provenance: dict) -> str:
+def markdown(rows: list[RuleRow], provenance: pi_client.Provenance) -> str:
     lines = [
         f"{HEADING} (clastogen {provenance['clastogen']}, commit `{provenance['git_commit'][:9]}`)",
         "",
@@ -77,18 +126,20 @@ def markdown(rows: list[dict], provenance: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def recorded_runs() -> list[dict]:
-    return [json.loads(p.read_text()) for p in sorted(RESULTS.glob("run_*.json"))]
+def recorded_runs() -> list[RecordedRun]:
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(RESULTS.glob("run_*.json"))]
 
 
 def main() -> None:
     runs = recorded_runs()
-    document = json.loads((RESULTS / "summary.json").read_text())
+    if not runs:
+        raise FileNotFoundError(f"No recorded run_*.json files found in {RESULTS}")
+    document = json.loads((RESULTS / "summary.json").read_text(encoding="utf-8"))
     rows = rule_rows(runs)
     document["rules"] = {"merge_rule": MERGE_NOTE, "rows": rows}
-    (RESULTS / "summary.json").write_text(json.dumps(document, indent=2) + "\n")
-    md = (RESULTS / "summary.md").read_text().split(HEADING)[0].rstrip("\n")
-    (RESULTS / "summary.md").write_text(md + "\n\n" + markdown(rows, document["provenance"]))
+    pi_client.write_atomic(RESULTS / "summary.json", json.dumps(document, indent=2) + "\n")
+    md = (RESULTS / "summary.md").read_text(encoding="utf-8").split(HEADING)[0].rstrip("\n")
+    pi_client.write_atomic(RESULTS / "summary.md", md + "\n\n" + markdown(rows, document["provenance"]))
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ prompt holds only the support policy and Clastogen mutates policy rules, not the
 """
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import pi_client
@@ -56,6 +57,6 @@ def parse(reply: str) -> Action:
         return Action("invalid", 0.0, reply)
 
 
-def ask(order: dict[str, object], message: str) -> Action:
+def ask(order: Mapping[str, object], message: str) -> Action:
     user = f"Order record:\n{json.dumps(order)}\n\nCustomer message:\n{message}\n\n{OUTPUT_FORMAT}"
     return parse(pi_client.complete(SYSTEM_PROMPT, user))

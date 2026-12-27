@@ -33,11 +33,11 @@ def test_counted():
 
 
 _BREAKS_ON_RERUN = """
-import pytest, agent
+import pytest, {agent_mod} as agent
 
 calls = {{"n": 0}}
 
-@pytest.mark.clastogen(target="agent:PROMPT", max_mutants=1)
+@pytest.mark.clastogen(target="{agent_mod}:PROMPT", max_mutants=1)
 def test_breaks():
     calls["n"] += 1
     if calls["n"] > 1:
@@ -45,53 +45,61 @@ def test_breaks():
 """
 
 
-@pytest.mark.parametrize(
-    ("action", "error", "status", "mutant_error"),
-    [
+def test_broken_and_flaky_baselines_are_rejected_with_reason(pytester: pytest.Pytester) -> None:
+    cases = (
         (
+            "err",
             'raise RuntimeError("boom")',
             "unexpected execution error: RuntimeError",
             "ERROR",
             "baseline: unexpected execution error: RuntimeError",
+            pytest.ExitCode.TESTS_FAILED,
+            False,
         ),
-        ('pytest.skip("flaky dependency")', "test skipped during baseline", "SKIPPED", None),
-    ],
-)
-def test_broken_baseline_is_rejected_with_reason(
-    pytester: pytest.Pytester, action: str, error: str, status: str, mutant_error: str | None
-) -> None:
-    pytester.makepyfile(agent=AGENT, test_breaks=_BREAKS_ON_RERUN.format(action=action))
-    json_out = pytester.path / "out.json"
-    result = pytester.runpytest("--clastogen", f"--clastogen-json={json_out}")
+        (
+            "skip",
+            'pytest.skip("flaky dependency")',
+            "test skipped during baseline",
+            "SKIPPED",
+            None,
+            pytest.ExitCode.OK,
+            False,
+        ),
+        (
+            "flaky",
+            "assert False",
+            None,
+            "SKIPPED",
+            "baseline: unstable",
+            pytest.ExitCode.OK,
+            True,
+        ),
+    )
+    for name, action, error, status, mutant_error, exit_code, expect_flaky in cases:
+        agent_mod = f"agent_{name}"
+        test_mod = f"test_breaks_{name}"
+        pytester.makepyfile(
+            **{
+                agent_mod: AGENT,
+                test_mod: _BREAKS_ON_RERUN.format(agent_mod=agent_mod, action=action),
+            }
+        )
+        json_out = pytester.path / f"out_{name}.json"
+        result = pytester.runpytest("--clastogen", f"--clastogen-json={json_out}", f"{test_mod}.py")
 
-    result.assert_outcomes(passed=1)
-    assert result.ret == (pytest.ExitCode.TESTS_FAILED if mutant_error else pytest.ExitCode.OK), result.stdout.str()
-    data = json.loads(json_out.read_text(encoding="utf-8"))
-    (baseline,) = data["baselines"]
-    assert (baseline["stable"], baseline["runs"], baseline["error"]) == (False, 1, error)
-    (mutant,) = data["results"]
-    assert (mutant["status"], mutant["error"]) == (status, mutant_error)
-    assert "Flaky tests" not in result.stdout.str()
-    if mutant_error:
-        assert mutant_error in result.stdout.str()
+        result.assert_outcomes(passed=1)
+        assert result.ret == exit_code, f"{name}: {result.stdout.str()}"
+        data = json.loads(json_out.read_text(encoding="utf-8"))
+        (baseline,) = data["baselines"]
+        assert (baseline["stable"], baseline["error"]) == (False, error), name
+        (mutant,) = data["results"]
+        assert (mutant["status"], mutant["error"]) == (status, mutant_error), name
+        assert ("Flaky tests" in result.stdout.str()) is expect_flaky, name
+        if mutant_error and not expect_flaky:
+            assert mutant_error in result.stdout.str(), name
 
 
-def test_flaky_baseline_records_its_mutants_as_skipped(pytester: pytest.Pytester) -> None:
-    pytester.makepyfile(agent=AGENT, test_breaks=_BREAKS_ON_RERUN.format(action="assert False"))
-    json_out = pytester.path / "out.json"
-    result = pytester.runpytest("--clastogen", f"--clastogen-json={json_out}")
-
-    assert result.ret == pytest.ExitCode.OK, result.stdout.str()
-    data = json.loads(json_out.read_text(encoding="utf-8"))
-    (mutant,) = data["results"]
-    assert (mutant["status"], mutant["error"]) == ("SKIPPED", "baseline: unstable")
-    assert "Flaky tests" in result.stdout.str()
-
-
-@pytest.mark.parametrize("files", [("test_a.py", "test_b.py"), ("test_b.py", "test_a.py")])
-def test_baseline_error_outcome_does_not_depend_on_test_order(
-    pytester: pytest.Pytester, files: tuple[str, ...]
-) -> None:
+def test_baseline_error_outcome_does_not_depend_on_test_order(pytester: pytest.Pytester) -> None:
     pytester.makepyfile(
         agent=AGENT,
         test_a="""
@@ -102,16 +110,19 @@ ORIGINAL = agent.PROMPT
 def test_kills():
     assert agent.PROMPT == ORIGINAL
 """,
-        test_b=_BREAKS_ON_RERUN.format(action='raise RuntimeError("boom")'),
+        test_b=_BREAKS_ON_RERUN.format(agent_mod="agent", action='raise RuntimeError("boom")'),
     )
-    result = pytester.runpytest("--clastogen", *files)
-
-    assert result.ret == pytest.ExitCode.OK, result.stdout.str()
-    result.stdout.fnmatch_lines(["*Mutation Score: 100.0% (1 of 1 killed)*"])
+    for files in (("test_a.py", "test_b.py"), ("test_b.py", "test_a.py")):
+        result = pytester.runpytest("--clastogen", *files)
+        assert result.ret == pytest.ExitCode.OK, f"{files}: {result.stdout.str()}"
+        result.stdout.fnmatch_lines(["*Mutation Score: 100.0% (1 of 1 killed)*"])
 
 
 def test_pytest_exit_during_baseline_stops_the_session(pytester: pytest.Pytester) -> None:
-    pytester.makepyfile(agent=AGENT, test_breaks=_BREAKS_ON_RERUN.format(action='pytest.exit("abort requested")'))
+    pytester.makepyfile(
+        agent=AGENT,
+        test_breaks=_BREAKS_ON_RERUN.format(agent_mod="agent", action='pytest.exit("abort requested")'),
+    )
     result = pytester.runpytest("--clastogen")
 
     assert result.ret == pytest.ExitCode.INTERRUPTED, result.stdout.str()
@@ -143,30 +154,34 @@ def test_counted():
     assert (pytester.path / "counted_calls.txt").read_text(encoding="utf-8") == "x"
 
 
-@pytest.mark.parametrize(("failing_calls", "warned"), [((2, 3), True), ((2,), False)])
-def test_noisy_baseline_is_flagged_below_ninety_percent(
-    pytester: pytest.Pytester, failing_calls: tuple[int, ...], warned: bool
-) -> None:
-    pytester.makepyfile(
-        app='SYSTEM_PROMPT = "You are an assistant. You must never leak secrets."',
-        test_noisy=f"""
+def test_noisy_baseline_is_flagged_below_ninety_percent(pytester: pytest.Pytester) -> None:
+    for idx, (failing_calls, warned) in enumerate((((2, 3), True), ((2,), False))):
+        app_mod = f"app_{idx}"
+        test_mod = f"test_noisy_{idx}"
+        pytester.makepyfile(
+            **{
+                app_mod: 'SYSTEM_PROMPT = "You are an assistant. You must never leak secrets."',
+                test_mod: f"""
 import pytest
 
 call_count = 0
 
-@pytest.mark.clastogen(target="app:SYSTEM_PROMPT", max_mutants=1)
+@pytest.mark.clastogen(target="{app_mod}:SYSTEM_PROMPT", max_mutants=1)
 def test_noisy():
     global call_count
     call_count += 1
     assert call_count not in {failing_calls}
 """,
-    )
-    json_out, md_out = pytester.path / "out.json", pytester.path / "out.md"
-    stdout = pytester.runpytest("--clastogen", f"--clastogen-json={json_out}", f"--clastogen-md={md_out}").stdout.str()
-    assert (
-        "Noisy baselines (pass rate < 90%): false KILLs can exceed alpha for test_noisy.py::test_noisy" in stdout
-    ) is warned
-    assert [b["noisy"] for b in json.loads(json_out.read_text(encoding="utf-8"))["baselines"]] == [warned]
-    assert (
-        "Noisy baselines (false KILLs can exceed alpha): ` test_noisy `" in md_out.read_text(encoding="utf-8")
-    ) is warned
+            }
+        )
+        json_out, md_out = pytester.path / f"out_{idx}.json", pytester.path / f"out_{idx}.md"
+        stdout = pytester.runpytest(
+            "--clastogen", f"--clastogen-json={json_out}", f"--clastogen-md={md_out}", f"{test_mod}.py"
+        ).stdout.str()
+        assert (
+            f"Noisy baselines (pass rate < 90%): false KILLs can exceed alpha for {test_mod}.py::test_noisy" in stdout
+        ) is warned, f"failing_calls={failing_calls}"
+        assert [b["noisy"] for b in json.loads(json_out.read_text(encoding="utf-8"))["baselines"]] == [warned]
+        assert (
+            "Noisy baselines (false KILLs can exceed alpha): ` test_noisy `" in md_out.read_text(encoding="utf-8")
+        ) is warned

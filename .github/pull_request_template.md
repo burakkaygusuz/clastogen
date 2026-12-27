@@ -1,6 +1,6 @@
-# What and why
+## What changed and why?
 
-## Checklist
+## Before you submit
 
-- [ ] Title follows Conventional Commits with a scope
-- [ ] `ruff`, `ty` and `pytest` pass locally
+- [ ] The title uses a Conventional Commit with a scope, such as `fix(stats): handle an empty sample`.
+- [ ] Ruff, ty and pytest pass locally.

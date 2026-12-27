@@ -5,9 +5,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(\S.*)$")
-_EXAMPLE_OPEN = re.compile(r"<example", re.IGNORECASE)
 _XML_TAG = re.compile(r"<([A-Za-z][\w-]*)(?:\s[^<>]*)?>|</([A-Za-z][\w-]*)>")
-_FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)")
 _LINE = re.compile(r"[^\n]+\n?|\n")
 _EXAMPLE = re.compile(r"\bexamples?\b", re.IGNORECASE)
 
@@ -22,47 +21,96 @@ class Block:
     label: str
 
 
-def _xml_blocks(prompt: str) -> list[Block]:
-    """Pairs XML tags with a stack: a close tag matches the nearest open tag of its name and drops the tags opened after it."""
+def _is_example_tag(name: str) -> bool:
+    return name.lower() in ("example", "examples")
+
+
+def _scan_markdown(prompt: str) -> tuple[list[tuple[int, int, str]], list[tuple[int, int]]]:
+    """Scans Markdown lines once to collect (level, start, title) headings and (start, end) fenced code spans."""
+    headings: list[tuple[int, int, str]] = []
+    fenced_spans: list[tuple[int, int]] = []
+    fence = ""
+    fence_start = 0
+    for line in _LINE.finditer(prompt):
+        text = line[0]
+        marker = _FENCE.match(text)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fenced_spans.append((fence_start, line.end()))
+                fence = ""
+            continue
+        if marker and (marker[1][0] == "~" or "`" not in marker[2]):
+            fence = marker[1]
+            fence_start = line.start()
+        elif heading := _HEADING.match(text.rstrip()):
+            headings.append((len(heading[1]), line.start(), heading[2]))
+    if fence:
+        fenced_spans.append((fence_start, len(prompt)))
+    return headings, fenced_spans
+
+
+def _advance_span(fenced_spans: list[tuple[int, int]], span_idx: int, pos: int) -> tuple[int, bool]:
+    while span_idx < len(fenced_spans) and fenced_spans[span_idx][1] <= pos:
+        span_idx += 1
+    in_fence = span_idx < len(fenced_spans) and fenced_spans[span_idx][0] <= pos
+    return span_idx, in_fence
+
+
+def _pop_xml_block(
+    close_name: str,
+    end: int,
+    open_tags: list[tuple[str, int]],
+    has_example: list[bool],
+    stack_index: dict[str, list[int]],
+) -> Block | None:
+    positions = stack_index.get(close_name)
+    if not positions:
+        return None
+    i = positions[-1]
+    name, start = open_tags[i]
+    nested_example = any(has_example[i:])
+    for dropped, _ in open_tags[i:]:
+        stack_index[dropped].pop()
+    del open_tags[i:]
+    del has_example[i:]
+    is_example = _is_example_tag(name)
+    if i > 0 and (is_example or nested_example):
+        has_example[i - 1] = True
+    if is_example and nested_example:
+        return None
+    kind: Literal["section", "example"] = "example" if is_example else "section"
+    return Block(kind, start, end, f"<{name}>")
+
+
+def _xml_blocks(prompt: str, fenced_spans: list[tuple[int, int]]) -> list[Block]:
+    """Pairs XML tags with a stack, skipping tags inside fenced code blocks."""
     blocks: list[Block] = []
-    open_tags: list[tuple[str, int, int]] = []
+    open_tags: list[tuple[str, int]] = []
+    has_example: list[bool] = []
     stack_index: dict[str, list[int]] = {}
+    span_idx = 0
     for m in _XML_TAG.finditer(prompt):
+        span_idx, in_fence = _advance_span(fenced_spans, span_idx, m.start())
+        if in_fence:
+            continue
         if m[1]:
-            stack_index.setdefault(m[1], []).append(len(open_tags))
-            open_tags.append((m[1], m.start(), m.end()))
-            continue
-        if not stack_index.get(m[2]):
-            continue
-        i = stack_index[m[2]][-1]
-        name, start, content_start = open_tags[i]
-        for dropped, _, _ in open_tags[i:]:
-            stack_index[dropped].pop()
-        del open_tags[i:]
-        is_example = name.lower().startswith("example")
-        if not (is_example and _EXAMPLE_OPEN.search(prompt, content_start, m.start())):
-            blocks.append(Block("example" if is_example else "section", start, m.end(), f"<{name}>"))
+            if not m[0].endswith("/>"):
+                stack_index.setdefault(m[1], []).append(len(open_tags))
+                open_tags.append((m[1], m.start()))
+                has_example.append(False)
+        elif block := _pop_xml_block(m[2], m.end(), open_tags, has_example, stack_index):
+            blocks.append(block)
     return blocks
 
 
 def find_blocks(prompt: str) -> list[Block]:
-    """Finds Markdown heading sections and XML tag blocks, ordered by position; fenced code is not scanned for headings."""
+    """Finds Markdown heading sections and XML tag blocks, ordered by position; fenced code is ignored."""
+    headings, fenced_spans = _scan_markdown(prompt)
     blocks: list[Block] = []
-    headings: list[tuple[int, int, str]] = []
-    fence: str = ""
-    offset = 0
-    for line in _LINE.findall(prompt):
-        if m := _FENCE.match(line):
-            run = m[1]
-            if not fence:
-                fence = run
-            elif run[0] == fence[0] and len(run) >= len(fence) and not line.lstrip().strip(run[0]).strip():
-                fence = ""
-        elif not fence and (m := _HEADING.match(line.rstrip())):
-            headings.append((len(m[1]), offset, m[2]))
-        offset += len(line)
-    for i, (level, start, title) in enumerate(headings):
-        end = next((s for lv, s, _ in headings[i + 1 :] if lv <= level), len(prompt))
+    ends = [len(prompt)] * 6
+    for level, start, title in reversed(headings):
+        end = ends[level - 1]
+        ends[level - 1 :] = [start] * (7 - level)
         blocks.append(Block("example" if _EXAMPLE.search(title) else "section", start, end, title))
-    blocks += _xml_blocks(prompt)
+    blocks += _xml_blocks(prompt, fenced_spans)
     return sorted(blocks, key=lambda b: (b.start, -b.end))

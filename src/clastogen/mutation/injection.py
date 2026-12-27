@@ -9,13 +9,16 @@ from contextlib import ExitStack, contextmanager
 from functools import reduce
 from unittest.mock import patch
 
+from clastogen.core.exceptions import TrialError
+from clastogen.mutation.http_hook import rewrite_requests
+
 logger = logging.getLogger(__name__)
 
 
 def resolve_target(target_spec: str) -> tuple[object, str]:
     """Resolves 'module:attr' or 'module:Class.attr' (dots after the colon walk nested attributes) into (owner, attr)."""
     module_name, sep, attr_path = target_spec.partition(":")
-    if not sep:
+    if not sep or not module_name or not attr_path:
         raise ValueError(f"Target '{target_spec}' must be 'module:attr' or 'module:Class.attr'")
     *owner_path, attr = attr_path.split(".")
     owner = reduce(getattr, owner_path, importlib.import_module(module_name))
@@ -43,7 +46,8 @@ def override_prompt(target_spec: str, mutated_text: str) -> Generator[str, None,
     """Temporarily replaces the target attribute, and every same-name module alias of it, with mutated_text.
 
     unittest.mock.patch.object restores descriptors such as @classmethod and removes shadow attributes
-    on classes that only inherited the target.
+    on classes that only inherited the target. Non-string targets are patched on the resolved owner only
+    (module aliasing applies only to non-empty string objects).
     """
     if not isinstance(mutated_text, str):
         raise TypeError(f"mutated_text must be a string, got {type(mutated_text).__name__}")
@@ -53,10 +57,21 @@ def override_prompt(target_spec: str, mutated_text: str) -> Generator[str, None,
     if original is None:
         raise TypeError(f"Target '{target_spec}' resolved to None, expected a prompt string.")
 
+    aliases = _aliasing_modules(owner, attr, original)
     with ExitStack() as stack:
-        stack.enter_context(patch.object(owner, attr, mutated_text))
-        aliases = _aliasing_modules(owner, attr, original)
-        for mod in aliases:
-            stack.enter_context(patch.object(mod, attr, mutated_text))
+        for target in (owner, *aliases):
+            stack.enter_context(patch.object(target, attr, mutated_text))
         logger.debug("Injected prompt into target '%s' (%d module alias(es))", target_spec, len(aliases))
         yield mutated_text
+
+
+@contextmanager
+def inject_prompt(target: str, prompt: str) -> Generator[None, None, None]:
+    """Install both patches together. Roll back partial setup without catching trial exceptions."""
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(rewrite_requests(getattr(*resolve_target(target)), prompt))
+            stack.enter_context(override_prompt(target, prompt))
+        except Exception as exc:
+            raise TrialError(f"prompt injection failed: {type(exc).__name__}") from exc
+        yield

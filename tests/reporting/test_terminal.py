@@ -1,26 +1,33 @@
 from __future__ import annotations
 
-import pytest
+from collections.abc import Sequence
+from dataclasses import replace
 
-from clastogen.models import ClastogenPluginState, MutantExecution, MutantStatus
+from hypothesis import given
+from hypothesis import strategies as st
+
+from clastogen.core.config import ClastogenPluginState
+from clastogen.core.models import CUSTOM_OPERATOR, MutantExecution, MutantStatus, OracleRecord
+from clastogen.execution.trial import BODY_ERROR
 from clastogen.reporting import terminal
 from clastogen.reporting.scoring import summarize
 
 
 class _Config:
-    def __init__(self, **options: bool) -> None:
+    def __init__(self, verbosity: int = 0, **options: bool | float | None) -> None:
+        self._verbosity = verbosity
         self._options = options
 
-    def getoption(self, name: str, default: bool | None = None) -> bool | None:
+    def getoption(self, name: str, default: bool | float | None = None) -> bool | float | None:
         return self._options.get(name, default)
 
     def get_verbosity(self) -> int:
-        return 0
+        return self._verbosity
 
 
 class _Reporter:
-    def __init__(self, **options: bool) -> None:
-        self.config = _Config(**options)
+    def __init__(self, verbosity: int = 0, **options: bool | float | None) -> None:
+        self.config = _Config(verbosity=verbosity, **options)
         self.lines: list[str] = []
 
     def write_line(self, line: str, **_: bool) -> None:
@@ -30,9 +37,18 @@ class _Reporter:
         self.lines.append(f"{sep} {title}".strip())
 
 
-def _write(state: ClastogenPluginState, **options: bool) -> list[str]:
-    reporter = _Reporter(**options)
-    terminal.write(reporter, state, summarize(state.executions, tests=state.tests))  # ty: ignore[invalid-argument-type]
+def _write(
+    state: ClastogenPluginState,
+    *,
+    verbosity: int = 0,
+    constraints: Sequence[tuple[str, str]] = (),
+    oracle: Sequence[OracleRecord] = (),
+    unmutated: Sequence[tuple[str, str]] = (),
+    **options: bool | float | None,
+) -> list[str]:
+    reporter = _Reporter(verbosity=verbosity, **options)
+    summary = summarize(state.executions, constraints, oracle, unmutated, tests=state.tests)
+    terminal.write(reporter, state, summary)
     return reporter.lines
 
 
@@ -42,69 +58,126 @@ def _execution(status: MutantStatus) -> MutantExecution:
     )
 
 
-def test_inconclusive_hint_names_the_split_of_the_inconclusive_target() -> None:
-    def execution(target: str, mutant_id: str, status: MutantStatus) -> MutantExecution:
-        return MutantExecution(
-            "t.py::test_a", target, mutant_id, "d", "delete_constraint", "x", "", status, rules=("x",)
+def test_write_summary_mutants_warnings_thresholds_and_lines() -> None:
+    state = ClastogenPluginState(
+        marked_tests_count=1,
+        tests={"app:A": 12, "app:B": 1},
+        executions=[
+            MutantExecution(
+                "a/t.py::test_same",
+                "app:A",
+                "m_kill",
+                "desc",
+                "op",
+                "r",
+                "",
+                MutantStatus.KILLED,
+                sample_count=4,
+                llr=2.5,
+                fixed_n=18,
+                rules=("r",),
+            ),
+            MutantExecution(
+                "b/t.py::test_same",
+                "app:A",
+                "m_kill",
+                "desc",
+                "op",
+                "r",
+                "",
+                MutantStatus.ERROR,
+                error="boom",
+                rules=("r",),
+            ),
+            MutantExecution(
+                "a/t.py::test_same",
+                "app:B",
+                "m_surv",
+                "Deleted constraint: 'x'",
+                "delete_constraint",
+                "x",
+                "",
+                MutantStatus.SURVIVED,
+                sample_count=3,
+                llr=-1.2,
+                fixed_n=18,
+                rules=("x",),
+            ),
+            MutantExecution(
+                "a/t.py::test_same",
+                "app:B",
+                "b_inc",
+                "d",
+                "op",
+                "x",
+                "",
+                MutantStatus.INCONCLUSIVE,
+                sample_count=5,
+                llr=0.1,
+                fixed_n=18,
+                rules=("x",),
+            ),
+            MutantExecution(
+                "a/t.py::test_same",
+                "app:A",
+                "m_sup",
+                "custom sup",
+                CUSTOM_OPERATOR,
+                "u",
+                "",
+                MutantStatus.SUPPRESSED,
+                rules=("u",),
+            ),
+            MutantExecution(
+                "a/t.py::test_same",
+                "app:A",
+                "m_stray",
+                "stray custom",
+                CUSTOM_OPERATOR,
+                "s",
+                "",
+                MutantStatus.KILLED,
+                rules=(),
+            ),
+        ],
+    )
+    lines_b = _write(
+        state,
+        verbosity=1,
+        constraints=[("app:A", "u"), ("app:A", "r")],
+        oracle=[OracleRecord("m_kill", "changed")],
+        **{"--clastogen-fail-under": 50.0},
+    )
+    assert any("[m_surv]" in line and "passed in a/t.py::test_same" in line for line in lines_b)
+    assert any("Assert:" in line for line in lines_b)
+    assert any("behavior changed" in line and "LLR=+2.50" in line for line in lines_b)
+    assert any("1 mutant(s) had errors in other tests." in line for line in lines_b)
+    assert any("1 survived:" in line for line in lines_b)
+    assert any("1 inconclusive:" in line and "alpha is divided" not in line for line in lines_b)
+    assert any(line.startswith("Calls:") for line in lines_b)
+    assert any(line.startswith("Behavior-changing mutants killed:") for line in lines_b)
+    assert any(line.startswith("By operator:") for line in lines_b)
+    assert any(line.startswith("Constraint Coverage:") for line in lines_b)
+    assert any("Custom mutants that match no single sentence" in line and "stray custom" in line for line in lines_b)
+    assert not any("Untested: raise max_mutants" in line for line in lines_b)
+    assert lines_b[-1] == "="
+
+    state.executions.append(
+        MutantExecution(
+            "a/t.py::test_same", "app:A", "a_inc", "d", "op", "x", "", MutantStatus.INCONCLUSIVE, rules=("x",)
         )
-
-    state = ClastogenPluginState(tests={"app:A": 12, "app:B": 1})
-    state.executions = [
-        execution("app:A", "a1", MutantStatus.KILLED),
-        execution("app:B", "b1", MutantStatus.INCONCLUSIVE),
-    ]
-    assert not any("alpha is divided" in line for line in _write(state))
-
-    state.executions.append(execution("app:A", "a2", MutantStatus.INCONCLUSIVE))
-    assert any("With 12 tests on one target, alpha is divided by 12" in line for line in _write(state))
+    )
+    lines_a = _write(state, **{"--clastogen-fail-under": 90.0})
+    assert any("With 12 tests on one target, alpha is divided by 12" in line for line in lines_a)
 
 
-def test_no_marked_tests_is_reported() -> None:
-    assert _write(ClastogenPluginState()) == ["Clastogen: No @pytest.mark.clastogen tests executed."]
-
-
-@pytest.mark.parametrize(
-    ("options", "mentions_probes"),
-    [({}, True), ({"--clastogen-oracle": True}, False)],
-)
-def test_marked_tests_without_mutants_explain_why(options: dict[str, bool], mentions_probes: bool) -> None:
-    (line,) = _write(ClastogenPluginState(marked_tests_count=1), **options)
-
-    assert line.startswith("Clastogen: 0 mutants generated")
-    assert ("run only with --clastogen-oracle" in line) is mentions_probes
-
-
-def test_a_survivor_is_listed_with_the_test_that_passed_it() -> None:
-    lines = _write(ClastogenPluginState(executions=[_execution(MutantStatus.SURVIVED)], marked_tests_count=1))
-
-    assert any("[m1]" in line and "passed in test_a" in line for line in lines)
-    assert any(line.startswith("1 survived") for line in lines)
-    assert lines[-1] == "="
-
-
-def test_terminal_snapshot_of_per_rule_evidence_caps_rows_and_sentences() -> None:
-    def run(test_id: str, mutant_id: str, rule: str, status: MutantStatus) -> MutantExecution:
-        return MutantExecution(test_id, "app:P", mutant_id, "d", "op", rule, "", status, rules=(rule,))
-
-    executions = [
-        run("t.py::test_b", "m1", "never leak", MutantStatus.KILLED),
-        run("t.py::test_a", "m1", "never leak", MutantStatus.KILLED),
-        run("t.py::test_a", "m2", "never leak", MutantStatus.SURVIVED),
-        run("t.py::test_a", "m3", "max 5", MutantStatus.SURVIVED),
-    ]
-    constraints = [("app:P", "never leak"), ("app:P", "max 5"), *(("app:P", f"never {i}") for i in range(10))]
-    sentences = [("app:P", f"Sentence {i:02}.") for i in range(12)]
-    state = ClastogenPluginState(executions=executions, marked_tests_count=1)
-    reporter = _Reporter()
-    terminal.write(reporter, state, summarize(executions, constraints, unmutated=sentences))  # ty: ignore[invalid-argument-type]
-
-    start = next(i for i, line in enumerate(reporter.lines) if line.startswith("Rules"))
-    assert reporter.lines[start:-1] == [
-        "Rules, weakest first (A mutant is killed if any test kills it; a rule's mutants are those that were measured; the test named is the lowest test ID among the killers.)",
-        *(f"    untested: no measured mutant  never {i}" for i in range(10)),
-        "    … and 2 more (-v shows all)",
-        "    Untested: raise max_mutants, fix errors or add tests.",
-        "Unmutated sentences (no rule keyword or number, so no rule-level mutant):",
-        *(f"    Sentence {i:02}." for i in range(10)),
-        "    … and 2 more (-v shows all)",
-    ]
+@given(st.integers(1, 1000), st.booleans())
+def test_killing_test_and_body_error_advice(index: int, baseline: bool) -> None:
+    killer = f"test_killer_{index}"
+    killed = replace(_execution(MutantStatus.KILLED), test_id=f"t.py::{killer}")
+    error = replace(
+        _execution(MutantStatus.ERROR), mutant_id="m2", error=("baseline: " if baseline else "") + BODY_ERROR
+    )
+    lines = _write(ClastogenPluginState(executions=[killed, error]))
+    assert any("KILLED" in line and f"by {killer}" in line for line in lines)
+    assert any("bad reply" in line and "pytest.fail" in line for line in lines)

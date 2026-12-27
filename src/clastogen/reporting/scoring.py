@@ -1,7 +1,8 @@
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import TypedDict
 
-from clastogen.models import (
+from clastogen.core.models import (
     BEHAVIOR_ORDER,
     Behavior,
     MutantExecution,
@@ -25,15 +26,24 @@ _PRECEDENCE = (
 _RANK = {status: rank for rank, status in enumerate(_PRECEDENCE)}
 MEASURED = frozenset({MutantStatus.KILLED, MutantStatus.SURVIVED, MutantStatus.INCONCLUSIVE})
 
+MERGE_NOTE = (
+    "A mutant is killed if any test kills it; a rule's mutants are those that were measured; "
+    "the test named is the lowest test ID among the killers."
+)
 
-def _rule_coverage(
+
+def rule_coverage(
     unique: tuple[MutantExecution, ...], constraints: Iterable[tuple[str, str]]
 ) -> tuple[RuleCoverage, ...]:
     """Tallies the merged measured mutants of each rule; the rules sort by (target, text)."""
-    measured = [r for r in unique if r.status in MEASURED]
-    rows = []
+    measured: dict[tuple[str, str], list[MutantExecution]] = defaultdict(list)
+    for r in unique:
+        if r.status in MEASURED:
+            for rule in set(r.rules):
+                measured[r.target, rule].append(r)
+    rows: list[RuleCoverage] = []
     for target, rule in sorted(set(constraints)):
-        mutants = [r for r in measured if r.target == target and rule in r.rules]
+        mutants = measured[target, rule]
         killers = [r.test_id for r in mutants if r.status == MutantStatus.KILLED]
         rows.append(RuleCoverage(target, rule, len(killers), len(mutants), min(killers, default=None)))
     return tuple(rows)
@@ -82,19 +92,11 @@ def summarize(
         score=score,
         calls=calls,
         fixed_calls=fixed_calls,
-        rules=_rule_coverage(unique, constraints),
+        rules=rule_coverage(unique, constraints),
         unmutated=tuple(sorted(set(unmutated))),
         tests=dict(sorted((tests or {}).items())),
         behavior=behavior,
     )
-
-
-def rule_line(r: RuleCoverage) -> str:
-    """Returns the evidence of one rule, shared by the terminal and the Markdown report."""
-    if r.status == "untested":
-        return "untested: no measured mutant"
-    line = f"{r.status}: {r.killed} of {r.mutants} mutants killed"
-    return f"{line} by {r.killed_by.split('::')[-1]}" if r.killed_by else line
 
 
 def weakest_first(rules: Iterable[RuleCoverage]) -> list[RuleCoverage]:
@@ -102,10 +104,15 @@ def weakest_first(rules: Iterable[RuleCoverage]) -> list[RuleCoverage]:
     return sorted(rules, key=lambda r: ("untested", "survived", "killed").index(r.status))
 
 
-MERGE_NOTE = (
-    "A mutant is killed if any test kills it; a rule's mutants are those that were measured; "
-    "the test named is the lowest test ID among the killers."
-)
+def execution_warning(results: Iterable[MutantExecution], executions: Iterable[MutantExecution]) -> str | None:
+    """Keep individual errors visible even when stronger verdicts win the score."""
+    failed = {r.mutant_id for r in executions if r.status == MutantStatus.ERROR}
+    if not failed:
+        return None
+    hidden = sum(r.mutant_id in failed and r.status != MutantStatus.ERROR for r in results)
+    if not hidden:
+        return None
+    return f"{hidden} mutant(s) had errors in other tests. Review the JSON executions before relying on the score."
 
 
 def survivor_tests(executions: Iterable[MutantExecution]) -> dict[str, list[str]]:
@@ -115,16 +122,6 @@ def survivor_tests(executions: Iterable[MutantExecution]) -> dict[str, list[str]
         if e.status == MutantStatus.SURVIVED:
             passed_in.setdefault(e.mutant_id, []).append(e.test_id)
     return passed_in
-
-
-def behavior_label(summary: MutationSummary, mutant_id: str) -> str | None:
-    """Returns the oracle's label of a mutant, or None when no probe measured it.
-
-    The oracle can fail to find a drop but cannot prove there is none, so it never says "equivalent".
-    """
-    if (label := summary.behavior.get(mutant_id)) is None:
-        return None
-    return {"changed": "behavior changed", "suspected": "behavior suspected"}.get(label, "no behavior change found")
 
 
 _QUADRANT = {
@@ -137,7 +134,19 @@ _QUADRANT = {
 }
 
 
-def exposure(summary: MutationSummary) -> dict[str, Any] | None:
+class ExposureCounts(TypedDict):
+    """Cross-tabulation of measured mutants against oracle behavior labels."""
+
+    caught: int
+    blind_spots: int
+    no_change_found: int
+    false_kills: int
+    suspected: int
+    unlabelled: int
+    exposure_percent: float | None
+
+
+def exposure(summary: MutationSummary) -> ExposureCounts | None:
     """Crosses the measured mutants' kill status with the oracle's label (not killed includes INCONCLUSIVE).
 
     Returns None when no probe ran. suspected counts killed and surviving mutants alike and stays out of the other
@@ -152,25 +161,15 @@ def exposure(summary: MutationSummary) -> dict[str, Any] | None:
             key = (summary.behavior.get(r.mutant_id), r.status == MutantStatus.KILLED)
             counts[_QUADRANT.get(key, "unlabelled")] += 1
     changed_total = counts["caught"] + counts["blind_spots"]
-    return {**counts, "exposure_percent": counts["caught"] / changed_total * 100.0 if changed_total else None}
-
-
-def exposure_line(summary: MutationSummary) -> str | None:
-    """Returns the second axis next to the score, or None when no probe ran."""
-    if (e := exposure(summary)) is None:
-        return None
-    percent = e["exposure_percent"]
-    head = (
-        "Behavior-changing mutants killed: N/A (no mutant changed behavior)"
-        if percent is None
-        else f"Behavior-changing mutants killed: {e['caught']} of {e['caught'] + e['blind_spots']} ({percent:.1f}%)"
-    )
-    return (
-        f"{head}; defects: {e['blind_spots']} blind spots, {e['false_kills']} killed without a behavior change; "
-        f"not proven: {e['no_change_found']} survived with no behavior change found (no proof of equivalence), "
-        f"{e['unlabelled']} unlabelled (no probe measured them); "
-        f"suspected: {e['suspected']} (a drop of delta is not ruled out)"
-    )
+    return {
+        "caught": counts["caught"],
+        "blind_spots": counts["blind_spots"],
+        "no_change_found": counts["no_change_found"],
+        "false_kills": counts["false_kills"],
+        "suspected": counts["suspected"],
+        "unlabelled": counts["unlabelled"],
+        "exposure_percent": counts["caught"] / changed_total * 100.0 if changed_total else None,
+    }
 
 
 def operator_rates(summary: MutationSummary) -> dict[str, tuple[int, int]]:
@@ -183,34 +182,6 @@ def operator_rates(summary: MutationSummary) -> dict[str, tuple[int, int]]:
     return dict(sorted(rates.items()))
 
 
-def operator_line(summary: MutationSummary) -> str | None:
-    """Returns the per-operator kill counts, or None when no mutant was measured."""
-    rates = operator_rates(summary)
-    if not rates:
-        return None
-    return "By operator: " + ", ".join(f"{op} {k}/{n} ({k / n:.0%})" for op, (k, n) in rates.items())
-
-
-def coverage_line(summary: MutationSummary) -> str | None:
-    """Returns the constraint coverage text, or None when no constraint was extracted."""
-    if summary.coverage is None:
-        return None
-    untested = len(summary.untested)
-    return (
-        f"Constraint Coverage: {summary.constraints_killed} of {summary.constraints_total} constraints killed "
-        f"({summary.coverage:.1f}%); {summary.constraints_survived} survived or inconclusive, {untested} untested"
-    )
-
-
-def calls_line(summary: MutationSummary) -> str | None:
-    """Returns the SPRT call count against a fixed-N test with the same error rates, or None when nothing was sampled."""
-    if not summary.fixed_calls:
-        return None
-    saved = (summary.fixed_calls - summary.calls) * 100 // summary.fixed_calls
-    outcome = f"{saved}% fewer" if summary.calls < summary.fixed_calls else "no saving"
-    return f"Calls: {summary.calls} (a fixed-N test with the same error rates needs {summary.fixed_calls}: {outcome})"
-
-
 def score_interval(summary: MutationSummary) -> tuple[float, float] | None:
     """Returns the Wilson 95% interval of the score in percent, or None when no mutant was measured.
 
@@ -221,21 +192,6 @@ def score_interval(summary: MutationSummary) -> tuple[float, float] | None:
         return None
     low, high = compute_wilson_interval(summary.counts[MutantStatus.KILLED], measurable)
     return low * 100.0, high * 100.0
-
-
-def score_line(summary: MutationSummary) -> str:
-    """Returns the one-line score text shared by the terminal summary and the Markdown report."""
-    score = "N/A" if summary.score is None else f"{summary.score:.1f}%"
-    counts = summary.counts
-    killed = counts[MutantStatus.KILLED]
-    detail = f"{killed} of {sum(counts[s] for s in MEASURED)} killed"
-    unscored = (MutantStatus.ERROR, MutantStatus.SKIPPED, MutantStatus.UNMEASURED, MutantStatus.SUPPRESSED)
-    if excluded := [f"{n} {s.value.lower()}" for s in unscored if (n := counts[s])]:
-        detail += f"; not scored: {', '.join(excluded)}"
-    line = f"Mutation Score: {score} ({detail})"
-    if interval := score_interval(summary):
-        line += f"; Wilson 95% CI {interval[0]:.1f}%-{interval[1]:.1f}%"
-    return line
 
 
 def below_threshold(summary: MutationSummary, threshold: float) -> bool:

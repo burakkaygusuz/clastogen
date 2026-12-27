@@ -1,11 +1,7 @@
-# Security Policy
+# Report a security vulnerability
 
-## Supported Versions
+[Send a private report on GitHub](https://github.com/burakkaygusuz/clastogen/security/advisories/new). Please keep details out of public issues.
+
+We will acknowledge your report within seven days. If we confirm the vulnerability, we will fix it in a new release and publish a GitHub security advisory.
 
 Only the latest release receives security fixes.
-
-## Reporting a Vulnerability
-
-Do not open a public issue. Report privately through [GitHub private vulnerability reporting](https://github.com/burakkaygusuz/clastogen/security/advisories/new).
-
-You will get an acknowledgement within 7 days. Confirmed issues are fixed in a new release and disclosed through a GitHub security advisory.
