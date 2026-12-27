@@ -79,6 +79,8 @@ filterwarnings = ["error"]
 [tool.coverage.run]
 source = ["src/clastogen"]
 branch = true
+parallel = true
+patch = ["subprocess"]
 
 [tool.coverage.report]
 fail_under = 100
