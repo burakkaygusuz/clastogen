@@ -1,4 +1,5 @@
 [environment]
+python-platform = "linux"
 extra-paths = ["benchmarks/support_desk"]
 
 [analysis]
@@ -6,4 +7,4 @@ extra-paths = ["benchmarks/support_desk"]
 allowed-unresolved-imports = ["deepeval.**", "atheris"]
 
 [rules]
-unused-ignore-comment = "error"
+all = "error"

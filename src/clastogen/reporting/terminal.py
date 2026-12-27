@@ -7,10 +7,9 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from clastogen.core.config import ClastogenPluginState, RunPlan
-from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary
-from clastogen.execution.trial import BODY_ERROR
+from clastogen.core.models import ErrorKind, MutantExecution, MutantStatus, MutationSummary
 from clastogen.reporting.format import (
-    STATUS_LABELS,
+    STATUS_STYLES,
     behavior_label,
     by_status,
     calls_line,
@@ -18,6 +17,7 @@ from clastogen.reporting.format import (
     exposure_line,
     kill_hint,
     operator_line,
+    probe_gap_lines,
     score_line,
 )
 from clastogen.reporting.scoring import below_threshold, execution_warning, survivor_tests
@@ -30,16 +30,6 @@ from clastogen.reporting.terminal_sections import (
 
 if TYPE_CHECKING:
     from clastogen.reporting.terminal_sections import _TerminalReporter
-
-_STATUS_MARKUP: dict[MutantStatus, dict[str, bool]] = {
-    MutantStatus.SURVIVED: {"red": True, "bold": True},
-    MutantStatus.INCONCLUSIVE: {"yellow": True},
-    MutantStatus.ERROR: {"purple": True},
-    MutantStatus.KILLED: {"green": True},
-    MutantStatus.SKIPPED: {"light": True},
-    MutantStatus.UNMEASURED: {"light": True},
-    MutantStatus.SUPPRESSED: {"light": True},
-}
 
 
 def _test_names(executions: Sequence[MutantExecution]) -> dict[str, str]:
@@ -62,7 +52,7 @@ def _run_details(r: MutantExecution, show_target: bool, verbose: bool) -> list[s
 def _write_mutants(
     terminalreporter: _TerminalReporter, executions: Sequence[MutantExecution], summary: MutationSummary
 ) -> None:
-    """Prints one block per mutant in STATUS_LABELS order: status line, description and the assertion that would kill it."""
+    """Prints one block per mutant in STATUS_STYLES order: status line, description and the assertion that would kill it."""
     verbose = terminalreporter.config.get_verbosity() > 0
     show_target = len({r.target for r in summary.results}) > 1
     name = _test_names(executions)
@@ -74,13 +64,14 @@ def _write_mutants(
             details.append(f"by {name[r.test_id]}")
         if r.status == MutantStatus.SURVIVED:
             details.append(f"passed in {', '.join(passed_in[r.mutant_id])}")
-        if r.error:
+        if r.error is not None:
             details.append(f"[{r.error}]")
-        if label := behavior_label(summary, r.mutant_id):
+        if (label := behavior_label(summary, r.mutant_id)) is not None:
             details.append(label)
-        terminalreporter.write_line(f"{STATUS_LABELS[r.status]:<14}  {'  '.join(details)}", **_STATUS_MARKUP[r.status])
+        style = STATUS_STYLES[r.status]
+        terminalreporter.write_line(f"{style.label:<14}  {'  '.join(details)}", **style.markup)
         terminalreporter.write_line(f"    {r.description}", light=True)
-        if hint := kill_hint(r):
+        if (hint := kill_hint(r)) is not None:
             terminalreporter.write_line(f"    Assert: {hint}", light=True)
 
 
@@ -108,8 +99,7 @@ def _write_outcome_notes(terminalreporter: _TerminalReporter, summary: MutationS
             yellow=True,
         )
 
-    # `in`, not `==`: a baseline crash is prefixed ("baseline: ...") and also comes from the test body.
-    body_errors = sum(r.status == MutantStatus.ERROR and BODY_ERROR in (r.error or "") for r in summary.results)
+    body_errors = sum(r.error_kind is ErrorKind.TEST_BODY for r in summary.results)
     if body_errors:
         terminalreporter.write_line(
             f"{body_errors} error(s) from an exception in the test body. If the exception means a bad reply, "
@@ -128,7 +118,7 @@ def _write_summary(
     terminalreporter.write_sep("=", "Clastogen Mutation Testing Summary", bold=True)
     _write_mutants(terminalreporter, state.executions, summary)
     _write_baselines(terminalreporter, state.baselines, verbose)
-    if warning := execution_warning(summary.results, state.executions):
+    if (warning := execution_warning(summary.results, state.executions)) is not None:
         terminalreporter.write_line(warning, yellow=True)
     _write_outcome_notes(terminalreporter, summary)
 
@@ -137,13 +127,13 @@ def _write_summary(
     else:
         ok = not below_threshold(summary, fail_under)
     terminalreporter.write_line(score_line(summary), bold=True, green=ok is True, red=ok is False)
-    if calls := calls_line(summary):
+    if (calls := calls_line(summary)) is not None:
         terminalreporter.write_line(calls, light=True)
-    if line := exposure_line(summary):
+    if (line := exposure_line(summary)) is not None:
         terminalreporter.write_line(line, bold=True)
-    if line := operator_line(summary):
+    if (line := operator_line(summary)) is not None:
         terminalreporter.write_line(line, light=True)
-    if line := coverage_line(summary):
+    if (line := coverage_line(summary)) is not None:
         terminalreporter.write_line(line, bold=True)
     _write_rules(terminalreporter, summary, verbose)
 
@@ -175,4 +165,6 @@ def write(terminalreporter: _TerminalReporter, state: ClastogenPluginState, summ
     else:
         _write_summary(terminalreporter, state, summary, fail_under)
         terminalreporter.write_sep("=", bold=True)
+    for line in probe_gap_lines(summary):
+        terminalreporter.write_line(line, yellow=True)
     _write_unused(terminalreporter, state)

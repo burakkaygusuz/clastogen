@@ -62,4 +62,4 @@ We graded each answer by hand using the criteria below. Every listed component h
 | I    | Use `--clastogen --clastogen-json=evidence.json`. Filter `executions` by mutant ID and status.                                                                                       |
 | J    | Report `INCONCLUSIVE`. The step limit alone does not justify suppression.                                                                                                            |
 
-The questions helped us develop the instructions. These runs cannot isolate every sentence’s effect or predict results on new tasks. To check the underlying software from the repository root, run `pytest tests/test_contracts.py tests/test_skill.py tests/test_recorded_study.py`.
+The questions helped us develop the instructions. These runs cannot isolate every sentence’s effect or predict results on new tasks. To check the underlying software from the repository root, run `pytest tests/contracts/test_contracts.py tests/contracts/test_skill.py tests/benchmarks/test_recorded_study.py`.

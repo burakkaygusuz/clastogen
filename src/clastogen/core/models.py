@@ -9,7 +9,7 @@ from typing import Literal, get_args
 
 
 class MutantStatus(StrEnum):
-    """Final disposition of a mutant after evaluation."""
+    """Final disposition of a mutant after evaluation, strongest first: when tests disagree, the first one wins."""
 
     KILLED = "KILLED"
     SURVIVED = "SURVIVED"
@@ -29,6 +29,16 @@ class BaselineState(StrEnum):
     ERRORED = "ERRORED"
 
 
+class ErrorKind(StrEnum):
+    """Why a trial produced no outcome, or why a mutant ended as ERROR."""
+
+    BUDGET = "budget"
+    FIXTURE_RESET = "fixture_reset"
+    INJECTION = "injection"
+    TEST_BODY = "test_body"
+    CANARY = "canary"
+
+
 BASELINE_RUNS = 10
 MIN_BASELINE_RATE = 0.80
 MIN_BASELINE_P0 = (math.ceil(MIN_BASELINE_RATE * BASELINE_RUNS) + 1) / (BASELINE_RUNS + 2)
@@ -40,7 +50,7 @@ BUDGET_EXHAUSTED = "max-calls budget exhausted"
 CUSTOM_OPERATOR = "custom"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class CustomMutant:
     """A hand- or agent-written mutant from .clastogen/mutants.toml; mutated "" deletes the snippet."""
 
@@ -87,11 +97,12 @@ class Mutant:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class MutantExecution:
     """Record of a single mutant evaluation by a test; sample_count, llr and fixed_n are None unless the SPRT ran.
 
     fixed_n is the sample size of a fixed-N test with the same error rates (see fixed_sample_size).
+    error_kind is set exactly when status is ERROR; error also explains some other statuses.
     """
 
     test_id: str
@@ -105,11 +116,12 @@ class MutantExecution:
     sample_count: int | None = None
     llr: float | None = None
     error: str | None = None
+    error_kind: ErrorKind | None = None
     fixed_n: int | None = None
-    rules: tuple[str, ...] = field(kw_only=True)
+    rules: tuple[str, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BaselineRecord:
     """Outcome of the unmutated baseline runs for a marked test; p0 is the Laplace estimate fed to the SPRT; error is set when a trial could not run cleanly."""
 
@@ -120,6 +132,7 @@ class BaselineRecord:
     p0: float
     state: BaselineState
     error: str | None = None
+    error_kind: ErrorKind | None = None
 
     @property
     def stable(self) -> bool:
@@ -132,7 +145,7 @@ class BaselineRecord:
 
 
 Behavior = Literal["no_change_found", "suspected", "changed"]
-BEHAVIOR_ORDER: tuple[Behavior, ...] = get_args(Behavior)
+BEHAVIOR_ORDER = get_args(Behavior)  # weakest first
 
 
 @dataclass(frozen=True)
@@ -147,7 +160,17 @@ class OracleRecord:
     label: Behavior
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True, order=True)
+class ProbeGap:
+    """Mutants that one probe test could not measure, and why."""
+
+    test_id: str
+    target: str
+    mutant_ids: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class RuleCoverage:
     """Evidence for one extracted rule: how many of its measured mutants were killed, and the lowest test ID among the tests that killed one.
 
@@ -186,6 +209,7 @@ class MutationSummary:
     unmutated: tuple[tuple[str, str], ...] = ()
     tests: dict[str, int] = field(default_factory=dict)
     behavior: dict[str, Behavior] = field(default_factory=dict)
+    probe_gaps: tuple[ProbeGap, ...] = ()
 
     @property
     def total(self) -> int:

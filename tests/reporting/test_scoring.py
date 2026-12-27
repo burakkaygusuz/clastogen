@@ -42,7 +42,6 @@ PRECEDENCE = [
 
 def test_precedence_and_status_tables() -> None:
     from clastogen.reporting import format as fmt
-    from clastogen.reporting import html, scoring, terminal
 
     for strong, weak in itertools.pairwise(PRECEDENCE):
         for records in ([_exec("m1", strong), _exec("m1", weak)], [_exec("m1", weak), _exec("m1", strong)]):
@@ -51,16 +50,8 @@ def test_precedence_and_status_tables() -> None:
             assert summary.counts[strong] == 1
             assert summary.counts[weak] == 0
 
-    tables = {
-        "STATUS_LABELS": fmt.STATUS_LABELS,
-        "_COLORS": html._COLORS,
-        "_STATUS_MARKUP": terminal._STATUS_MARKUP,
-        "_RANK": scoring._RANK,
-    }
-    missing = {name: set(MutantStatus) - set(table) for name, table in tables.items()}
-    assert {name: gone for name, gone in missing.items() if gone} == {}
-    assert len(scoring._PRECEDENCE) == len(MutantStatus)
-    assert list(fmt.STATUS_LABELS) == [
+    assert list(MutantStatus) == PRECEDENCE
+    assert list(fmt.STATUS_STYLES) == [
         MutantStatus.SURVIVED,
         MutantStatus.INCONCLUSIVE,
         MutantStatus.ERROR,
@@ -175,7 +166,7 @@ def test_savings_floor_includes_every_execution(samples: list[tuple[int, int]]) 
     fixed = sum(f for _, f in samples)
     assert (summary.calls, summary.fixed_calls) == (calls, fixed)
     line = calls_line(summary)
-    assert line
+    assert line is not None
     if calls >= fixed:
         assert "no saving" in line
     else:

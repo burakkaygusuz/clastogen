@@ -7,8 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from clastogen.core.config import ClastogenPluginState
-from clastogen.core.models import CUSTOM_OPERATOR, MutantExecution, MutantStatus, OracleRecord
-from clastogen.execution.trial import BODY_ERROR
+from clastogen.core.models import CUSTOM_OPERATOR, ErrorKind, MutantExecution, MutantStatus, OracleRecord
 from clastogen.reporting import terminal
 from clastogen.reporting.scoring import summarize
 
@@ -54,7 +53,15 @@ def _write(
 
 def _execution(status: MutantStatus) -> MutantExecution:
     return MutantExecution(
-        "t.py::test_a", "app:P", "m1", "Deleted constraint: 'x'", "delete_constraint", "x", "", status, rules=("x",)
+        test_id="t.py::test_a",
+        target="app:P",
+        mutant_id="m1",
+        description="Deleted constraint: 'x'",
+        operator_name="delete_constraint",
+        original_snippet="x",
+        mutated_snippet="",
+        status=status,
+        rules=("x",),
     )
 
 
@@ -64,79 +71,79 @@ def test_write_summary_mutants_warnings_thresholds_and_lines() -> None:
         tests={"app:A": 12, "app:B": 1},
         executions=[
             MutantExecution(
-                "a/t.py::test_same",
-                "app:A",
-                "m_kill",
-                "desc",
-                "op",
-                "r",
-                "",
-                MutantStatus.KILLED,
+                test_id="a/t.py::test_same",
+                target="app:A",
+                mutant_id="m_kill",
+                description="desc",
+                operator_name="op",
+                original_snippet="r",
+                mutated_snippet="",
+                status=MutantStatus.KILLED,
                 sample_count=4,
                 llr=2.5,
                 fixed_n=18,
                 rules=("r",),
             ),
             MutantExecution(
-                "b/t.py::test_same",
-                "app:A",
-                "m_kill",
-                "desc",
-                "op",
-                "r",
-                "",
-                MutantStatus.ERROR,
+                test_id="b/t.py::test_same",
+                target="app:A",
+                mutant_id="m_kill",
+                description="desc",
+                operator_name="op",
+                original_snippet="r",
+                mutated_snippet="",
+                status=MutantStatus.ERROR,
                 error="boom",
                 rules=("r",),
             ),
             MutantExecution(
-                "a/t.py::test_same",
-                "app:B",
-                "m_surv",
-                "Deleted constraint: 'x'",
-                "delete_constraint",
-                "x",
-                "",
-                MutantStatus.SURVIVED,
+                test_id="a/t.py::test_same",
+                target="app:B",
+                mutant_id="m_surv",
+                description="Deleted constraint: 'x'",
+                operator_name="delete_constraint",
+                original_snippet="x",
+                mutated_snippet="",
+                status=MutantStatus.SURVIVED,
                 sample_count=3,
                 llr=-1.2,
                 fixed_n=18,
                 rules=("x",),
             ),
             MutantExecution(
-                "a/t.py::test_same",
-                "app:B",
-                "b_inc",
-                "d",
-                "op",
-                "x",
-                "",
-                MutantStatus.INCONCLUSIVE,
+                test_id="a/t.py::test_same",
+                target="app:B",
+                mutant_id="b_inc",
+                description="d",
+                operator_name="op",
+                original_snippet="x",
+                mutated_snippet="",
+                status=MutantStatus.INCONCLUSIVE,
                 sample_count=5,
                 llr=0.1,
                 fixed_n=18,
                 rules=("x",),
             ),
             MutantExecution(
-                "a/t.py::test_same",
-                "app:A",
-                "m_sup",
-                "custom sup",
-                CUSTOM_OPERATOR,
-                "u",
-                "",
-                MutantStatus.SUPPRESSED,
+                test_id="a/t.py::test_same",
+                target="app:A",
+                mutant_id="m_sup",
+                description="custom sup",
+                operator_name=CUSTOM_OPERATOR,
+                original_snippet="u",
+                mutated_snippet="",
+                status=MutantStatus.SUPPRESSED,
                 rules=("u",),
             ),
             MutantExecution(
-                "a/t.py::test_same",
-                "app:A",
-                "m_stray",
-                "stray custom",
-                CUSTOM_OPERATOR,
-                "s",
-                "",
-                MutantStatus.KILLED,
+                test_id="a/t.py::test_same",
+                target="app:A",
+                mutant_id="m_stray",
+                description="stray custom",
+                operator_name=CUSTOM_OPERATOR,
+                original_snippet="s",
+                mutated_snippet="",
+                status=MutantStatus.KILLED,
                 rules=(),
             ),
         ],
@@ -164,7 +171,15 @@ def test_write_summary_mutants_warnings_thresholds_and_lines() -> None:
 
     state.executions.append(
         MutantExecution(
-            "a/t.py::test_same", "app:A", "a_inc", "d", "op", "x", "", MutantStatus.INCONCLUSIVE, rules=("x",)
+            test_id="a/t.py::test_same",
+            target="app:A",
+            mutant_id="a_inc",
+            description="d",
+            operator_name="op",
+            original_snippet="x",
+            mutated_snippet="",
+            status=MutantStatus.INCONCLUSIVE,
+            rules=("x",),
         )
     )
     lines_a = _write(state, **{"--clastogen-fail-under": 90.0})
@@ -176,7 +191,10 @@ def test_killing_test_and_body_error_advice(index: int, baseline: bool) -> None:
     killer = f"test_killer_{index}"
     killed = replace(_execution(MutantStatus.KILLED), test_id=f"t.py::{killer}")
     error = replace(
-        _execution(MutantStatus.ERROR), mutant_id="m2", error=("baseline: " if baseline else "") + BODY_ERROR
+        _execution(MutantStatus.ERROR),
+        mutant_id="m2",
+        error="baseline: reworded" if baseline else "reworded",
+        error_kind=ErrorKind.TEST_BODY,
     )
     lines = _write(ClastogenPluginState(executions=[killed, error]))
     assert any("KILLED" in line and f"by {killer}" in line for line in lines)

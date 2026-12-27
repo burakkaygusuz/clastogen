@@ -14,6 +14,7 @@ from _pytest.tmpdir import tmppath_result_key
 from _pytest.unittest import TestCaseFunction
 
 from clastogen.core.exceptions import TrialError, TrialSkipped
+from clastogen.core.models import ErrorKind
 
 
 def expected_to_fail(item: pytest.Item) -> bool:
@@ -79,7 +80,7 @@ def soft_failed(config: pytest.Config, clear: bool = False) -> bool:
 
 
 _RESET_FAILED = "fixture reset failed"
-BODY_ERROR = "unexpected execution error"
+_BODY_ERROR = "unexpected execution error"
 
 
 def _prepare_trial(item: pytest.Item) -> None:
@@ -91,9 +92,9 @@ def _prepare_trial(item: pytest.Item) -> None:
     except (pytest.skip.Exception, pytest.xfail.Exception) as exc:
         raise TrialSkipped from exc
     except (Exception, pytest.fail.Exception, SystemExit) as exc:
-        raise TrialError(f"{_RESET_FAILED}: {type(exc).__name__}") from exc
+        raise TrialError(ErrorKind.FIXTURE_RESET, f"{_RESET_FAILED}: {type(exc).__name__}") from exc
     if soft_failed(item.config, clear=True):
-        raise TrialError(f"{_RESET_FAILED}: soft failure")
+        raise TrialError(ErrorKind.FIXTURE_RESET, f"{_RESET_FAILED}: soft failure")
 
 
 def _observe(item: pytest.Item) -> bool:
@@ -109,9 +110,9 @@ def _observe(item: pytest.Item) -> bool:
     except ExceptionGroup as exc:
         if exc.split(AssertionError)[1] is None:
             return False
-        raise TrialError(f"{BODY_ERROR}: {type(exc).__name__}") from exc
+        raise TrialError(ErrorKind.TEST_BODY, f"{_BODY_ERROR}: {type(exc).__name__}") from exc
     except (Exception, SystemExit) as exc:
-        raise TrialError(f"{BODY_ERROR}: {type(exc).__name__}") from exc
+        raise TrialError(ErrorKind.TEST_BODY, f"{_BODY_ERROR}: {type(exc).__name__}") from exc
     return not soft_failed(item.config, clear=True)
 
 

@@ -39,8 +39,8 @@ def test_partial_reset_preserves_new_fixture_def_and_finalizes_it_on_retry(pytes
     req._fixture_defs.clear()
     req._fixture_defs.update(
         {
-            "first": cast(FixtureDef[object], first_v1),
-            "second": cast(FixtureDef[object], second_v1),
+            "first": cast("FixtureDef[object]", first_v1),
+            "second": cast("FixtureDef[object]", second_v1),
         }
     )
     item.funcargs = {"first": "first-1", "second": "second-1"}
@@ -51,13 +51,13 @@ def test_partial_reset_preserves_new_fixture_def_and_finalizes_it_on_retry(pytes
         calls[argname] += 1
         if argname == "first":
             if calls["first"] == 1:
-                req._fixture_defs["first"] = cast(FixtureDef[object], first_v2)
+                req._fixture_defs["first"] = cast("FixtureDef[object]", first_v2)
                 return "first-2"
-            req._fixture_defs["first"] = cast(FixtureDef[object], first_v3)
+            req._fixture_defs["first"] = cast("FixtureDef[object]", first_v3)
             return "first-3"
         if calls["second"] == 1:
             raise RuntimeError("second setup failed")
-        req._fixture_defs["second"] = cast(FixtureDef[object], second_v2)
+        req._fixture_defs["second"] = cast("FixtureDef[object]", second_v2)
         return "second-2"
 
     req.getfixturevalue = fake_getfixturevalue

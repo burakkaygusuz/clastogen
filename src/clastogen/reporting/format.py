@@ -1,20 +1,30 @@
 """Shared display labels and one-line formatters used across report formats."""
 
+from collections import Counter
 from collections.abc import Sequence
+from typing import NamedTuple, assert_never
 
 from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary, RuleCoverage
 from clastogen.reporting.scoring import MEASURED, exposure, operator_rates, score_interval
 
-STATUS_LABELS = {
-    MutantStatus.SURVIVED: "✗ SURVIVED",
-    MutantStatus.INCONCLUSIVE: "? INCONCLUSIVE",
-    MutantStatus.ERROR: "! ERROR",
-    MutantStatus.KILLED: "✓ KILLED",
-    MutantStatus.SKIPPED: "↷ SKIPPED",
-    MutantStatus.UNMEASURED: "◌ UNMEASURED",
-    MutantStatus.SUPPRESSED: "⊘ SUPPRESSED",
+
+class StatusStyle(NamedTuple):
+    label: str
+    color: str
+    markup: dict[str, bool]
+
+
+# In display order: what needs attention comes first.
+STATUS_STYLES = {
+    MutantStatus.SURVIVED: StatusStyle("✗ SURVIVED", "var(--survived)", {"red": True, "bold": True}),
+    MutantStatus.INCONCLUSIVE: StatusStyle("? INCONCLUSIVE", "var(--inconclusive)", {"yellow": True}),
+    MutantStatus.ERROR: StatusStyle("! ERROR", "var(--error)", {"purple": True}),
+    MutantStatus.KILLED: StatusStyle("✓ KILLED", "var(--killed)", {"green": True}),
+    MutantStatus.SKIPPED: StatusStyle("↷ SKIPPED", "var(--other)", {"light": True}),
+    MutantStatus.UNMEASURED: StatusStyle("◌ UNMEASURED", "var(--other)", {"light": True}),
+    MutantStatus.SUPPRESSED: StatusStyle("⊘ SUPPRESSED", "var(--suppressed)", {"light": True}),
 }
-_STATUS_ORDER = {status: i for i, status in enumerate(STATUS_LABELS)}
+_STATUS_ORDER = {status: i for i, status in enumerate(STATUS_STYLES)}
 
 KILL_HINTS = {
     "delete_constraint": "The agent obeys the rule for an input that needs the rule.",
@@ -52,7 +62,7 @@ def rule_line(r: RuleCoverage) -> str:
     if r.status == "untested":
         return "untested: no measured mutant"
     line = f"{r.status}: {r.killed} of {r.mutants} mutants killed"
-    return f"{line} by {r.killed_by.split('::')[-1]}" if r.killed_by else line
+    return f"{line} by {r.killed_by.split('::')[-1]}" if r.killed_by is not None else line
 
 
 def behavior_label(summary: MutationSummary, mutant_id: str) -> str | None:
@@ -60,9 +70,18 @@ def behavior_label(summary: MutationSummary, mutant_id: str) -> str | None:
 
     The oracle can fail to find a drop but cannot prove there is none, so it never says "equivalent".
     """
-    if (label := summary.behavior.get(mutant_id)) is None:
-        return None
-    return {"changed": "behavior changed", "suspected": "behavior suspected"}.get(label, "no behavior change found")
+    label = summary.behavior.get(mutant_id)
+    match label:
+        case None:
+            return None
+        case "changed":
+            return "behavior changed"
+        case "suspected":
+            return "behavior suspected"
+        case "no_change_found":
+            return "no behavior change found"
+        case _:
+            assert_never(label)
 
 
 def exposure_line(summary: MutationSummary) -> str | None:
@@ -81,6 +100,17 @@ def exposure_line(summary: MutationSummary) -> str | None:
         f"{e['unlabelled']} unlabelled (no probe measured them); "
         f"suspected: {e['suspected']} (a drop of delta is not ruled out)"
     )
+
+
+def probe_gap_lines(summary: MutationSummary) -> list[str]:
+    """Returns one line per probe and reason for the mutants that the probe could not measure."""
+    missed: Counter[tuple[str, str]] = Counter()
+    for gap in summary.probe_gaps:
+        missed[gap.test_id, gap.reason] += len(gap.mutant_ids)
+    return [
+        f"Probe {test_id.split('::')[-1]} did not measure {n} mutant(s): {reason}"
+        for (test_id, reason), n in missed.items()
+    ]
 
 
 def operator_line(summary: MutationSummary) -> str | None:

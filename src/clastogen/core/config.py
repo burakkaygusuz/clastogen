@@ -9,15 +9,17 @@ from clastogen.core.models import (
     MIN_BASELINE_P0,
     BaselineRecord,
     CustomMutant,
+    ErrorKind,
     MutantExecution,
     MutationSummary,
     OracleRecord,
+    ProbeGap,
 )
 from clastogen.stats.regression import fisher_min_p_value
 from clastogen.stats.types import check_error_rates, check_int, check_unit
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class RunPlan:
     """Worst-case work of one marked test, computed at collection; rules are empty for a probe, which records none."""
 
@@ -38,17 +40,21 @@ class TrialBudget:
     def __init__(self, limit: int | None = None) -> None:
         if limit is not None:
             check_int("limit", limit, 0)
-        self.remaining = limit
+        self._remaining = limit
+
+    @property
+    def remaining(self) -> int | None:
+        return self._remaining
 
     def fits(self, units: int) -> bool:
-        return self.remaining is None or self.remaining >= units
+        return self._remaining is None or self._remaining >= units
 
     def wrap(self, trial: Callable[[], bool]) -> Callable[[], bool]:
         def counted() -> bool:
-            if self.remaining is not None:
-                if self.remaining <= 0:
-                    raise TrialError(BUDGET_EXHAUSTED)
-                self.remaining -= 1
+            if self._remaining is not None:
+                if self._remaining <= 0:
+                    raise TrialError(ErrorKind.BUDGET, BUDGET_EXHAUSTED)
+                self._remaining -= 1
             return trial()
 
         return counted
@@ -61,6 +67,7 @@ class ClastogenPluginState:
     executions: list[MutantExecution] = field(default_factory=list)
     baselines: list[BaselineRecord] = field(default_factory=list)
     oracle: list[OracleRecord] = field(default_factory=list)
+    probe_gaps: list[ProbeGap] = field(default_factory=list)
     summary: MutationSummary | None = None
     constraints: set[tuple[str, str]] = field(default_factory=set)
     unmutated: set[tuple[str, str]] = field(default_factory=set)

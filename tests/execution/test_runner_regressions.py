@@ -8,7 +8,15 @@ import pytest
 
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.exceptions import TrialError, TrialSkipped
-from clastogen.core.models import BUDGET_EXHAUSTED, CANARY_RUNS, BaselineRecord, BaselineState, Mutant, MutantStatus
+from clastogen.core.models import (
+    BUDGET_EXHAUSTED,
+    CANARY_RUNS,
+    BaselineRecord,
+    BaselineState,
+    ErrorKind,
+    Mutant,
+    MutantStatus,
+)
 from clastogen.execution.checks import _apply_canary, _canary_passes, measure_baseline, run_oracle
 from clastogen.execution.runner import _baseline_rejected, _execution, run_mutation
 
@@ -73,7 +81,7 @@ def test_baseline_rejected_handles_every_state_and_rejects_invalid() -> None:
         _baseline_rejected(TEST_ID, mutants, stable)
 
     for state, error, expected_status, expected_reason in (
-        (BaselineState.SKIPPED, "test skipped during baseline", MutantStatus.SKIPPED, None),
+        (BaselineState.SKIPPED, "test skipped during baseline", MutantStatus.SKIPPED, "test skipped during baseline"),
         (BaselineState.ERRORED, "boom", MutantStatus.ERROR, "baseline: boom"),
         (BaselineState.UNSTABLE, None, MutantStatus.SKIPPED, "baseline: unstable"),
     ):
@@ -84,7 +92,12 @@ def test_baseline_rejected_handles_every_state_and_rejects_invalid() -> None:
         assert (execution.status, execution.error) == (expected_status, expected_reason), f"state={state}"
 
     invalid = BaselineRecord(
-        test_id=TEST_ID, target=TARGET, successes=0, runs=1, p0=0.5, state=cast(BaselineState, "invalid")
+        test_id=TEST_ID,
+        target=TARGET,
+        successes=0,
+        runs=1,
+        p0=0.5,
+        state=cast("BaselineState", cast("object", "invalid")),
     )
     with pytest.raises(AssertionError, match="Expected code to be unreachable"):
         _baseline_rejected(TEST_ID, mutants, invalid)
@@ -142,7 +155,7 @@ def test_canary_passes_warnings_and_neutral_errors(caplog: pytest.LogCaptureFixt
     assert _canary_passes(budget.wrap(lambda: True), TARGET) is False
     assert BUDGET_EXHAUSTED in caplog.text
 
-    for exc in (TrialSkipped(), TrialError("unexpected execution error: IndexError")):
+    for exc in (TrialSkipped(), TrialError(ErrorKind.TEST_BODY, "unexpected execution error: IndexError")):
         caplog.clear()
 
         def failing(e: Exception = exc) -> bool:
@@ -178,9 +191,9 @@ def test_run_oracle_breaks_with_single_warning_when_budget_exhausted_mid_probe(
     # Fits baseline (6) + 1 mutant (6) = 12, leaving 2 remaining mutants unmeasured.
     state = ClastogenPluginState(budget=TrialBudget(2 * samples))
 
-    records = run_oracle(TEST_ID, _guard, _params(oracle_samples=samples, max_mutants=3), samples, PROMPT, state)
+    run = run_oracle(TEST_ID, _guard, _params(oracle_samples=samples, max_mutants=3), samples, PROMPT, state)
 
-    assert len(records) == 1
+    assert len(run.labels) == 1
     budget_warnings = [r.getMessage() for r in caplog.records if BUDGET_EXHAUSTED in r.getMessage()]
     assert len(budget_warnings) == 1
-    assert "2 mutant(s) unmeasured" in budget_warnings[0]
+    assert "did not measure 2 mutant(s)" in budget_warnings[0]

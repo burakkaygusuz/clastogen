@@ -1,6 +1,6 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from typing import TypedDict
+from typing import TypedDict, assert_never
 
 from clastogen.core.models import (
     BEHAVIOR_ORDER,
@@ -9,21 +9,13 @@ from clastogen.core.models import (
     MutantStatus,
     MutationSummary,
     OracleRecord,
+    ProbeGap,
     RuleCoverage,
 )
 from clastogen.stats.assertions import compute_wilson_interval
 from clastogen.stats.sprt import MAX_FIXED_N
 
-_PRECEDENCE = (
-    MutantStatus.KILLED,
-    MutantStatus.SURVIVED,
-    MutantStatus.INCONCLUSIVE,
-    MutantStatus.ERROR,
-    MutantStatus.SKIPPED,
-    MutantStatus.UNMEASURED,
-    MutantStatus.SUPPRESSED,
-)
-_RANK = {status: rank for rank, status in enumerate(_PRECEDENCE)}
+_RANK = {status: rank for rank, status in enumerate(MutantStatus)}
 MEASURED = frozenset({MutantStatus.KILLED, MutantStatus.SURVIVED, MutantStatus.INCONCLUSIVE})
 
 MERGE_NOTE = (
@@ -45,7 +37,15 @@ def rule_coverage(
     for target, rule in sorted(set(constraints)):
         mutants = measured[target, rule]
         killers = [r.test_id for r in mutants if r.status == MutantStatus.KILLED]
-        rows.append(RuleCoverage(target, rule, len(killers), len(mutants), min(killers, default=None)))
+        rows.append(
+            RuleCoverage(
+                target=target,
+                rule=rule,
+                killed=len(killers),
+                mutants=len(mutants),
+                killed_by=min(killers, default=None),
+            )
+        )
     return tuple(rows)
 
 
@@ -55,6 +55,7 @@ def summarize(
     oracle: Iterable[OracleRecord] = (),
     unmutated: Iterable[tuple[str, str]] = (),
     tests: Mapping[str, int] | None = None,
+    probe_gaps: Iterable[ProbeGap] = (),
 ) -> MutationSummary:
     """Merges records per mutant by status precedence and scores killed / (killed + survived + inconclusive).
 
@@ -96,6 +97,7 @@ def summarize(
         unmutated=tuple(sorted(set(unmutated))),
         tests=dict(sorted((tests or {}).items())),
         behavior=behavior,
+        probe_gaps=tuple(sorted(set(probe_gaps))),
     )
 
 
@@ -124,14 +126,18 @@ def survivor_tests(executions: Iterable[MutantExecution]) -> dict[str, list[str]
     return passed_in
 
 
-_QUADRANT = {
-    ("changed", True): "caught",
-    ("changed", False): "blind_spots",
-    ("no_change_found", True): "false_kills",
-    ("no_change_found", False): "no_change_found",
-    ("suspected", True): "suspected",
-    ("suspected", False): "suspected",
-}
+def _quadrant(label: Behavior | None, killed: bool) -> str:
+    match label:
+        case None:
+            return "unlabelled"
+        case "changed":
+            return "caught" if killed else "blind_spots"
+        case "suspected":
+            return "suspected"
+        case "no_change_found":
+            return "false_kills" if killed else "no_change_found"
+        case _:
+            assert_never(label)
 
 
 class ExposureCounts(TypedDict):
@@ -158,8 +164,7 @@ def exposure(summary: MutationSummary) -> ExposureCounts | None:
     counts = dict.fromkeys(("caught", "blind_spots", "no_change_found", "false_kills", "suspected", "unlabelled"), 0)
     for r in summary.results:
         if r.status in MEASURED:
-            key = (summary.behavior.get(r.mutant_id), r.status == MutantStatus.KILLED)
-            counts[_QUADRANT.get(key, "unlabelled")] += 1
+            counts[_quadrant(summary.behavior.get(r.mutant_id), r.status == MutantStatus.KILLED)] += 1
     changed_total = counts["caught"] + counts["blind_spots"]
     return {
         "caught": counts["caught"],

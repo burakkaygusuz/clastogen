@@ -17,12 +17,7 @@ uv sync --dev
 Include a test for each feature or bug fix. Run the same checks that continuous integration runs on pull requests.
 
 ```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run ty check
-uv run pytest
-uv run pytest --clastogen -n 2 --pyargs clastogen.demo
-uv run pytest --clastogen -n 2 examples/
+uv run python scripts/check.py
 ```
 
 ## Open a pull request

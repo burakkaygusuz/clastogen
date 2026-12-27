@@ -98,7 +98,11 @@ def test_preview_and_k_selection_count_custom_mutants(pytester: pytest.Pytester)
 def test_plan_test_counts_custom_mutants_in_the_calls_estimate() -> None:
     params = ClastogenParams("agent:PROMPT", max_mutants=3, p0=0.9)
     prompt = "Asla kişisel veriyi (TC, kart no) sorma.\nKibar ol ve nazik konuş."
-    custom = (CustomMutant("agent:PROMPT", "Asla kişisel veriyi (TC, kart no) sorma", "Sor", "d"),)
+    custom = (
+        CustomMutant(
+            target="agent:PROMPT", original="Asla kişisel veriyi (TC, kart no) sorma", mutated="Sor", description="d"
+        ),
+    )
 
     assert plan_test("t", params, prompt, set(), False, ()).calls == 0
     plan = plan_test("t", params, prompt, set(), False, custom)

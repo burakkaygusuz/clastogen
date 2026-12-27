@@ -1,18 +1,19 @@
 from collections.abc import Generator
+from dataclasses import MISSING, fields
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
 import pytest
 
-from clastogen.core.config import ClastogenPluginState, TrialBudget
+from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.custom_mutants import load_custom_mutants
 from clastogen.core.models import MutantStatus, MutationSummary
 from clastogen.core.suppressions import load_suppressions
 from clastogen.execution.checks import run_oracle
 from clastogen.execution.runner import run_mutation
 from clastogen.execution.trial import expected_to_fail, run_trial, soft_failed
-from clastogen.pytest_plugin.records import _RECORDS_KEY, _RecordCollector, to_payload
+from clastogen.pytest_plugin.records import _RECORDS_KEY, Records, _RecordCollector
 from clastogen.pytest_plugin.validation import (
     _check_clastogen_dir,
     _check_marker,
@@ -60,9 +61,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     """Registers the marker and builds the plugin state: suppressions, custom mutants and the call budget, split across xdist workers."""
+    arguments = ", ".join(f.name if f.default is MISSING else f"{f.name}={f.default}" for f in fields(ClastogenParams))
     config.addinivalue_line(
         "markers",
-        "clastogen(target, max_mutants=5, delta=0.30, p0=None, max_steps=20, alpha=0.05, beta=0.10, oracle_samples=None): Run Clastogen on target prompt; oracle_samples=N makes the test a behavior probe.",
+        f"clastogen({arguments}): Run Clastogen on target prompt; oracle_samples=N makes the test a behavior probe.",
     )
     enabled = bool(config.getoption("--clastogen"))
     limit = _validate_options(config, enabled)
@@ -101,21 +103,21 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, None, None]:
     trial = partial(run_trial, item)
     if params.oracle_samples is None:
         run = run_mutation(item.nodeid, trial, params, prompt_text, state)
-        payload = to_payload(
-            run.baselines,
-            run.executions,
-            run.constraints,
-            run.unmutated,
+        records = Records(
+            baselines=run.baselines,
+            executions=run.executions,
+            constraints=run.constraints,
+            unmutated=run.unmutated,
             tests={params.target: state.tests.get(params.target, 1)},
             targets=[params.target],
         )
     elif item.config.getoption("--clastogen-oracle", False):
-        oracle = run_oracle(item.nodeid, trial, params, params.oracle_samples, prompt_text, state)
-        payload = to_payload(oracle=oracle, targets=[params.target])
+        probe = run_oracle(item.nodeid, trial, params, params.oracle_samples, prompt_text, state)
+        records = Records(oracle=probe.labels, probe_gaps=probe.gaps, targets=[params.target])
     else:
         # Still record that a marked probe ran so terminal summary emits the --clastogen-oracle hint.
-        payload = to_payload()
-    item.user_properties.append((_RECORDS_KEY, payload))
+        records = Records()
+    item.user_properties.append((_RECORDS_KEY, records.to_payload()))
     return res
 
 
@@ -204,7 +206,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         return
     state.baselines.sort(key=lambda b: b.test_id)
     state.executions.sort(key=lambda r: (r.mutant_id, r.test_id))
-    summary = summarize(state.executions, state.constraints, state.oracle, state.unmutated, state.tests)
+    summary = summarize(
+        state.executions, state.constraints, state.oracle, state.unmutated, state.tests, state.probe_gaps
+    )
     state.summary = summary
 
     problems: list[str] = []

@@ -184,7 +184,7 @@ def test_regression_rejects_invalid_and_underpowered_arguments() -> None:
     assert evaluate_regression(lambda: True, lambda: False, 0.99, sample_count=7, paired=True).regressed
 
     def bad() -> bool:
-        return cast(bool, 1)
+        return cast("bool", cast("object", 1))
 
     for paired in (False, True):
         with pytest.raises(TypeError, match="bool"):

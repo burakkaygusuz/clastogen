@@ -29,11 +29,14 @@ def read_toml_tables(path: Path, key: str, fields: tuple[str, ...]) -> list[dict
     items = raw_data.get(key, [])
     if not isinstance(items, list):
         raise pytest.UsageError(f"Invalid format in '{path}': expected [[{key}]] tables.")
+    checked: list[dict[str, object]] = []
     for entry in items:
         if not isinstance(entry, dict):
             raise pytest.UsageError(f"Entry {entry!r} in '{path}' must be a table with {', '.join(fields)}.")
-        if unknown := sorted(set(entry) - set(fields)):
+        row: dict[str, object] = {str(k): v for k, v in entry.items()}
+        if unknown := sorted(set(row) - set(fields)):
             raise pytest.UsageError(
                 f"Unknown key(s) {', '.join(map(repr, unknown))} in entry of '{path}': {entry}; allowed: {', '.join(fields)}."
             )
-    return items
+        checked.append(row)
+    return checked

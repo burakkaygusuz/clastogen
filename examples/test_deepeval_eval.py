@@ -24,7 +24,7 @@ class RequiresIdentityCheck(BaseMetric):
         return self.measure(test_case)
 
     def is_successful(self) -> bool:
-        return self.success
+        return bool(self.success)
 
     @property
     def __name__(self) -> str:

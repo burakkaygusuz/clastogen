@@ -10,6 +10,7 @@ from functools import reduce
 from unittest.mock import patch
 
 from clastogen.core.exceptions import TrialError
+from clastogen.core.models import ErrorKind
 from clastogen.mutation.http_hook import rewrite_requests
 
 logger = logging.getLogger(__name__)
@@ -34,9 +35,10 @@ def _aliasing_modules(owner: object, attr: str, original: object) -> list[types.
     """
     if not isinstance(original, str) or not original:
         return []
+    modules: list[object] = list(sys.modules.values())
     return [
         mod
-        for mod in list(sys.modules.values())
+        for mod in modules
         if isinstance(mod, types.ModuleType) and mod is not owner and vars(mod).get(attr) is original
     ]
 
@@ -73,5 +75,5 @@ def inject_prompt(target: str, prompt: str) -> Generator[None, None, None]:
             stack.enter_context(rewrite_requests(getattr(*resolve_target(target)), prompt))
             stack.enter_context(override_prompt(target, prompt))
         except Exception as exc:
-            raise TrialError(f"prompt injection failed: {type(exc).__name__}") from exc
+            raise TrialError(ErrorKind.INJECTION, f"prompt injection failed: {type(exc).__name__}") from exc
         yield

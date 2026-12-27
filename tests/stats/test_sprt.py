@@ -121,7 +121,7 @@ def test_first_feasible_cutoff_matches_exhaustive_search(high: int, gap: int, a:
     config = SPRTConfig(p0=high / 100, p1=max(1, high - gap) / 100, alpha=a / 101, beta=b / 101)
 
     def mass(n: int, k: int, p: float) -> float:
-        return math.comb(n, k) * p**k * (1 - p) ** (n - k)
+        return float(math.comb(n, k) * p**k * (1 - p) ** (n - k))
 
     with patch.object(sprt_module, "MAX_FIXED_N", 40):
         found = fixed_sample_size.__wrapped__(config)

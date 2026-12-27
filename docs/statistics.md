@@ -133,7 +133,7 @@ Dividing the risk also makes real changes harder to detect. The next table shows
 
 **An unreliable baseline can cause false kills.** Even ten passes give an estimate of only 0.917. At the other end, a test with a low true pass rate may qualify only after an unusually good run. Among accepted baselines, an unchanged mutant was killed 18.93% of the time at a true rate of 0.70 and 8.92% at 0.80.
 
-**A real drop can escape detection.** At baseline rates of 0.90 or more, the simulation detected about 64–66% of drops of exactly 0.30. Larger drops were easier to detect. When the rate lies between $p_0$ and $p_1$, either decision is possible. See the [stopping rule tests](../tests/test_contracts.py).
+**A real drop can escape detection.** At baseline rates of 0.90 or more, the simulation detected about 64–66% of drops of exactly 0.30. Larger drops were easier to detect. When the rate lies between $p_0$ and $p_1$, either decision is possible. See the [stopping rule tests](../tests/contracts/test_contracts.py).
 
 **Check the number of tests.** With 12 tests and a baseline of 0.90, dividing $\alpha$ cut false kills from 22% to 2.4%. At baselines of 0.85 and 0.80, the adjusted rates were still 8.9% and 17.4%. The adjustment addresses multiple tests. It cannot correct a poor baseline estimate.
 
