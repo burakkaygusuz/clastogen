@@ -63,7 +63,7 @@ def _pop_xml_block(
     has_example: list[bool],
     stack_index: dict[str, list[int]],
 ) -> Block | None:
-    positions = stack_index.get(close_name)
+    positions = stack_index.get(close_name, ())
     if not positions:
         return None
     i = positions[-1]

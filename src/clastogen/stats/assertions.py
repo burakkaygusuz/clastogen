@@ -127,7 +127,7 @@ def assert_pass_rate(
     )
 
     if not res.passed:
-        desc_str = f": '{res.description}'" if res.description else ""
+        desc_str = f": '{res.description}'" if bool(res.description) else ""
         msg = (
             f"Statistical pass rate assertion failed{desc_str}\n"
             f"  Observed Rate   : {res.observed_rate * 100:.1f}% ({res.success_count} passes / {res.sample_count} samples)\n"

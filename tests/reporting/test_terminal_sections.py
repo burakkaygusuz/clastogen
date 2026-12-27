@@ -67,7 +67,7 @@ def test_write_nothing_to_report_and_unused_warnings() -> None:
             marked_tests_count=1,
             oracle=[OracleRecord("m1", "changed")],
             suppressed_mutants={"stale_id"},
-            custom_mutants=(CustomMutant("app:UNUSED", "desc", "old", "new"),),
+            custom_mutants=(CustomMutant(target="app:UNUSED", original="old", mutated="new", description="desc"),),
         )
     )
     assert any("Probes labelled mutants, but no suite test measured them." in line for line in probed)
@@ -82,8 +82,8 @@ def test_write_preview_empty_and_populated() -> None:
 
     populated = _Reporter()
     plans = [
-        RunPlan("t.py::test_a", "app:P", ("r1", "r2"), 3, 1, 60),
-        RunPlan("t.py::test_b", "app:P", ("r2",), 2, 0, 40),
+        RunPlan(test_id="t.py::test_a", target="app:P", rules=("r1", "r2"), mutants=3, suppressed=1, calls=60),
+        RunPlan(test_id="t.py::test_b", target="app:P", rules=("r2",), mutants=2, suppressed=0, calls=40),
     ]
     terminal.write_preview(populated, plans)
     assert any("2 marked tests, 2 rules, 5 mutant runs (1 suppressed)" in line for line in populated.lines)
@@ -93,9 +93,15 @@ def test_write_preview_empty_and_populated() -> None:
 def test_write_baselines_flaky_noisy_and_stable() -> None:
     flaky_and_noisy = ClastogenPluginState(
         baselines=[
-            BaselineRecord("t.py::test_flaky", "app:P", 5, 10, 0.5, BaselineState.UNSTABLE),
-            BaselineRecord("t.py::test_noisy", "app:P", 8, 10, 0.75, BaselineState.STABLE),
-            BaselineRecord("t.py::test_ok", "app:P", 10, 10, 0.917, BaselineState.STABLE),
+            BaselineRecord(
+                test_id="t.py::test_flaky", target="app:P", successes=5, runs=10, p0=0.5, state=BaselineState.UNSTABLE
+            ),
+            BaselineRecord(
+                test_id="t.py::test_noisy", target="app:P", successes=8, runs=10, p0=0.75, state=BaselineState.STABLE
+            ),
+            BaselineRecord(
+                test_id="t.py::test_ok", target="app:P", successes=10, runs=10, p0=0.917, state=BaselineState.STABLE
+            ),
         ]
     )
     normal = _write(flaky_and_noisy)
@@ -108,20 +114,24 @@ def test_write_baselines_flaky_noisy_and_stable() -> None:
     assert any("Baseline t.py::test_ok: 10/10 runs passed, p0=0.917 -> app:P" in line for line in verbose)
 
     killed = MutantExecution(
-        "t.py::test_a",
-        "app:P",
-        "m1",
-        "Deleted constraint: 'x'",
-        "delete_constraint",
-        "x",
-        "",
-        MutantStatus.KILLED,
+        test_id="t.py::test_a",
+        target="app:P",
+        mutant_id="m1",
+        description="Deleted constraint: 'x'",
+        operator_name="delete_constraint",
+        original_snippet="x",
+        mutated_snippet="",
+        status=MutantStatus.KILLED,
         rules=("x",),
     )
     single = _write(
         ClastogenPluginState(
             executions=[killed],
-            baselines=[BaselineRecord("t.py::test_ok", "app:P", 10, 10, 0.917, BaselineState.STABLE)],
+            baselines=[
+                BaselineRecord(
+                    test_id="t.py::test_ok", target="app:P", successes=10, runs=10, p0=0.917, state=BaselineState.STABLE
+                )
+            ],
         )
     )
     assert any("Baselines: 1 stable tests, 10/10 runs passed" in line for line in single)
@@ -129,7 +139,17 @@ def test_write_baselines_flaky_noisy_and_stable() -> None:
 
 def test_terminal_snapshot_of_per_rule_evidence_caps_rows_and_sentences() -> None:
     def run(test_id: str, mutant_id: str, rule: str, status: MutantStatus) -> MutantExecution:
-        return MutantExecution(test_id, "app:P", mutant_id, "d", "op", rule, "", status, rules=(rule,))
+        return MutantExecution(
+            test_id=test_id,
+            target="app:P",
+            mutant_id=mutant_id,
+            description="d",
+            operator_name="op",
+            original_snippet=rule,
+            mutated_snippet="",
+            status=status,
+            rules=(rule,),
+        )
 
     executions = [
         run("t.py::test_b", "m1", "never leak", MutantStatus.KILLED),

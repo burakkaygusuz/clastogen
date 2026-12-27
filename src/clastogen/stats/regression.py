@@ -131,7 +131,7 @@ def assert_no_regression(
     )
 
     if res.regressed:
-        desc_str = f": '{res.description}'" if res.description else ""
+        desc_str = f": '{res.description}'" if bool(res.description) else ""
         msg = (
             f"Significant performance regression detected{desc_str}\n"
             f"  Baseline Rate   : {res.baseline_rate * 100:.1f}%\n"

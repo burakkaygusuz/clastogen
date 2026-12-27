@@ -70,5 +70,5 @@ def test_runs_many_trials():
     with patch.object(runner, "inject_prompt") as inject:
         record = runner._evaluate_mutant("t", lambda: True, mutant, SPRT(SPRTConfig(max_steps=5)))
         inject.assert_called_once()
-        assert record.sample_count
-        assert record.sample_count <= 5
+        assert record.sample_count is not None
+        assert 1 <= record.sample_count <= 5

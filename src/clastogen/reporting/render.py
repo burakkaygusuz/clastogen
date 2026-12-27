@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 from clastogen.core.models import BaselineRecord, BaselineState, MutantExecution, MutationSummary
 from clastogen.reporting.format import (
-    STATUS_LABELS,
+    STATUS_STYLES,
     behavior_label,
     by_status,
     calls_line,
@@ -15,6 +15,7 @@ from clastogen.reporting.format import (
     exposure_line,
     kill_hint,
     operator_line,
+    probe_gap_lines,
     rule_line,
     score_line,
     tests_shown,
@@ -41,12 +42,12 @@ def _markdown_table(summary: MutationSummary, executions: Sequence[MutantExecuti
     rows = ["| Status | Mutant | Change | Tests |", "| --- | --- | --- | --- |"]
     for r in by_status(summary.results):
         tests = ", ".join(t.split("::")[-1] for t in tests_shown(r, passed_in))
-        change = f"{r.description} [{r.error}]" if r.error else r.description
-        if hint := kill_hint(r):
+        change = f"{r.description} [{r.error}]" if r.error is not None else r.description
+        if (hint := kill_hint(r)) is not None:
             change += f" Assert: {hint}"
-        if label := behavior_label(summary, r.mutant_id):
+        if (label := behavior_label(summary, r.mutant_id)) is not None:
             change += f" ({label})"
-        rows.append(f"| {STATUS_LABELS[r.status]} | `{r.mutant_id}` | {_code(change)} | {_code(tests)} |")
+        rows.append(f"| {STATUS_STYLES[r.status].label} | `{r.mutant_id}` | {_code(change)} | {_code(tests)} |")
     return rows
 
 
@@ -55,12 +56,13 @@ def render_markdown(
 ) -> str:
     """Renders a compact GitHub-flavored Markdown summary for job summaries and pull request comments."""
     lines = ["## Clastogen mutation testing", "", f"**{score_line(summary)}**"]
-    if warning := execution_warning(summary.results, executions):
+    if (warning := execution_warning(summary.results, executions)) is not None:
         lines += ["", warning]
-    if calls := calls_line(summary):
+    if (calls := calls_line(summary)) is not None:
         lines += ["", calls]
-    for line in (exposure_line(summary), operator_line(summary), coverage_line(summary)):
-        if line:
+    gaps = map(_code, probe_gap_lines(summary))
+    for line in (exposure_line(summary), operator_line(summary), coverage_line(summary), *gaps):
+        if line is not None:
             lines += ["", line]
     if summary.rules:
         lines += ["", f"Rules ({MERGE_NOTE})", "", "| Rule | Evidence |", "| --- | --- |"]
@@ -80,7 +82,8 @@ def render_markdown(
 def render_json(
     summary: MutationSummary, executions: Sequence[MutantExecution], baselines: Sequence[BaselineRecord]
 ) -> str:
-    """Renders the structured JSON report; the behavior section is present only when a probe ran."""
+    """Renders the structured JSON report; the behavior section is present only when a probe labelled a mutant,
+    and unmeasured_probes only when a probe could not."""
     report = {
         "mutation_score": summary.score,
         "mutation_score_ci95": score_interval(summary),
@@ -108,4 +111,6 @@ def render_json(
     }
     if (e := exposure(summary)) is not None:
         report["behavior"] = {**e, "labels": summary.behavior}
+    if summary.probe_gaps:
+        report["unmeasured_probes"] = [asdict(g) for g in summary.probe_gaps]
     return json.dumps(report, indent=2)

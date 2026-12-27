@@ -18,7 +18,7 @@ Start with errors and gaps in coverage. Then decide which surviving changes dese
 | `UNMEASURED`   | The next group of trials would exceed the [budget](#trial-budget).         | Narrow the selection or review the cap.                                            |
 | `SUPPRESSED`   | Your configuration excludes this mutant.                                   | Review the [reason](#suppress-mutants).                                            |
 
-The table lists statuses from highest to lowest priority. If tests disagree, the highest status wins. For example, a kill overrides another test’s error. A final `ERROR` fails the run even without a score threshold. If a stronger verdict hides an error, the report warns you. Check the JSON `executions` for the affected tests.
+The table lists statuses from highest to lowest priority. If tests disagree, the highest status wins. For example, a kill overrides another test’s error. A final `ERROR` fails the run even without a score threshold. If a stronger verdict hides an error, the report warns you. Check the JSON `executions` for the affected tests. Each `ERROR` there has an `error_kind`: `test_body`, `fixture_reset`, `injection`, `canary` (the test passes with an empty prompt) or `budget`.
 
 ### Compare the score with rule coverage
 
@@ -111,7 +111,7 @@ Match the other tests’ `max_mutants` on this target. If you already test the b
 
 Preview with `pytest --clastogen --clastogen-oracle --collect-only`. To run the probes, remove `--collect-only`. Without `--clastogen-oracle`, pytest runs the probe as a normal test. A probe never produces its own mutation verdict.
 
-Each probe samples the original and each unsuppressed mutant, even when another test already killed it. A complete group uses exactly `oracle_samples` trials. A baseline below 80%, a skip, an error or insufficient budget can leave a probe or mutant without a label.
+Each probe samples the original and each unsuppressed mutant, even when another test already killed it. A complete group uses exactly `oracle_samples` trials. A baseline below 80%, a skip, an error or insufficient budget can leave a probe or mutant without a label. Every report then names the probe and the reason. In JSON, see `unmeasured_probes`.
 
 | Label in `behavior.labels` | Evidence on the probe inputs                                                          | Next step                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |

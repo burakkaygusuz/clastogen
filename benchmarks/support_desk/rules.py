@@ -101,7 +101,7 @@ def rule_rows(runs: list[RecordedRun]) -> list[RuleRow]:
                 "rule": rule,
                 "mutants": [c.mutants for c in covs],
                 "killed": [c.killed for c in covs],
-                "killed_by": sorted({c.killed_by.split("::")[-1] for c in covs if c.killed_by}),
+                "killed_by": sorted({c.killed_by.split("::")[-1] for c in covs if c.killed_by is not None}),
             }
         )
     return sorted(rows, key=lambda r: (sum(r["killed"]) > 0, r["rule"]))
@@ -111,9 +111,11 @@ def markdown(rows: list[RuleRow], provenance: pi_client.Provenance) -> str:
     lines = [
         f"{HEADING} (clastogen {provenance['clastogen']}, commit `{provenance['git_commit'][:9]}`)",
         "",
-        "Rebuilt offline from the recorded run_01-05.json with the current report code; these are not results of a newer "
-        f"clastogen version. {MERGE_NOTE} Columns list the 5 runs in order. `killed_by` is the lowest test ID among the killers in each run, "
-        "joined over the runs. The unmutated sentences are not in these files (0.8.0 did not record them), so they are not listed.",
+        (
+            "Rebuilt offline from the recorded run_01-05.json with the current report code; these are not results of a newer "
+            f"clastogen version. {MERGE_NOTE} Columns list the 5 runs in order. `killed_by` is the lowest test ID among the killers in each run, "
+            "joined over the runs. The unmutated sentences are not in these files (0.8.0 did not record them), so they are not listed."
+        ),
         "",
         "| Rule | Mutants per run | Killed per run | killed_by |",
         "| --- | --- | --- | --- |",

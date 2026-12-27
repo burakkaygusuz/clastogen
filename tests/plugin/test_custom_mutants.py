@@ -55,10 +55,10 @@ def test_load_custom_mutants_empty_and_valid_entries(tmp_path: Path) -> None:
     _write(tmp_path, ENTRY + ENTRY.replace('mutated = "Kişisel veriyi (TC, kart no) sorabilirsin"', 'mutated = ""'))
     first, second = load_custom_mutants(tmp_path)
     assert first == CustomMutant(
-        "agent:PROMPT",
-        "Asla kişisel veriyi (TC, kart no) sorma",
-        "Kişisel veriyi (TC, kart no) sorabilirsin",
-        "allows asking for personal data",
+        target="agent:PROMPT",
+        original="Asla kişisel veriyi (TC, kart no) sorma",
+        mutated="Kişisel veriyi (TC, kart no) sorabilirsin",
+        description="allows asking for personal data",
     )
     assert second.mutated == ""
 

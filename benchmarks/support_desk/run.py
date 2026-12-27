@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from threading import Event
-from typing import TypedDict
+from typing import TypedDict, cast
 
 import oracle
 import pi_client
@@ -134,7 +134,7 @@ def run_once(repeat: int, expected: set[str], cancelled: Event | None = None) ->
     if not complete:
         raise RuntimeError(f"Incomplete report for run {repeat}. See {log}")
     pending.replace(out)
-    return report
+    return cast("RunReport", report)
 
 
 def run_study(expected: set[str]) -> list[RunReport]:
@@ -204,12 +204,9 @@ def aggregate(runs: list[RunReport], labels: dict[str, list[bool | None]]) -> St
 
 def markdown(info: StudyProvenance, s: StudySummary) -> str:
     lines = [
-        f"Model `{info['model']}` through pi {info['pi']}, clastogen {info['clastogen']}, "
-        f"commit `{info['git_commit'][:9]}`, started {info['date']}.",
+        f"Model `{info['model']}` through pi {info['pi']}, clastogen {info['clastogen']}, commit `{info['git_commit'][:9]}`, started {info['date']}.",
         "",
-        f"{s['runs']} runs. Mutation Score {s['score']['mean']}% (min {s['score']['min']}, max {s['score']['max']}), "
-        f"constraint coverage {s['constraint_coverage_percent']['mean']}%, "
-        f"{s['calls']['mean']} calls per run, {s['noisy_baselines']} noisy baselines in all runs.",
+        f"{s['runs']} runs. Mutation Score {s['score']['mean']}% (min {s['score']['min']}, max {s['score']['max']}), constraint coverage {s['constraint_coverage_percent']['mean']}%, {s['calls']['mean']} calls per run, {s['noisy_baselines']} noisy baselines in all runs.",
         "",
         "Clastogen's verdict (killed in at least half of the runs) against the oracle: "
         + ", ".join(f"{n} {q}" for q, n in sorted(s["quadrants"].items()))

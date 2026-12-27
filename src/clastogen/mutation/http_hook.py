@@ -79,10 +79,10 @@ def _patch_send(http: ModuleType, rewrite: Callable[[httpx.Request], httpx.Reque
     """Routes every request of one HTTP library's Client.send and AsyncClient.send through rewrite."""
     send, async_send = http.Client.send, http.AsyncClient.send
 
-    def patched_send(self: httpx.Client, request: httpx.Request, **kwargs: object) -> httpx.Response:
+    def patched_send(self: httpx.Client, request: httpx.Request, **kwargs: object) -> object:
         return send(self, rewrite(request), **kwargs)
 
-    async def patched_async_send(self: httpx.AsyncClient, request: httpx.Request, **kwargs: object) -> httpx.Response:
+    async def patched_async_send(self: httpx.AsyncClient, request: httpx.Request, **kwargs: object) -> object:
         return await async_send(self, rewrite(request), **kwargs)
 
     with patch.object(http.Client, "send", patched_send), patch.object(http.AsyncClient, "send", patched_async_send):

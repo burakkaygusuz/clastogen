@@ -61,7 +61,7 @@ def test_broken_and_flaky_baselines_are_rejected_with_reason(pytester: pytest.Py
             'pytest.skip("flaky dependency")',
             "test skipped during baseline",
             "SKIPPED",
-            None,
+            "test skipped during baseline",
             pytest.ExitCode.OK,
             False,
         ),
@@ -95,7 +95,7 @@ def test_broken_and_flaky_baselines_are_rejected_with_reason(pytester: pytest.Py
         (mutant,) = data["results"]
         assert (mutant["status"], mutant["error"]) == (status, mutant_error), name
         assert ("Flaky tests" in result.stdout.str()) is expect_flaky, name
-        if mutant_error and not expect_flaky:
+        if not expect_flaky:
             assert mutant_error in result.stdout.str(), name
 
 

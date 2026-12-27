@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from clastogen.core.models import BaselineRecord, BaselineState, MutantExecution, MutantStatus, OracleRecord
+from clastogen.core.models import BaselineRecord, BaselineState, MutantExecution, MutantStatus, OracleRecord, ProbeGap
 from clastogen.reporting.html import render_html
 from clastogen.reporting.render import render_json, render_markdown
 from clastogen.reporting.scoring import summarize
@@ -12,16 +12,16 @@ from clastogen.reporting.scoring import summarize
 
 def _execution(test_id: str, mutant_id: str, status: MutantStatus, operator: str = "op") -> MutantExecution:
     return MutantExecution(
-        test_id,
-        "app:PROMPT",
-        mutant_id,
-        f"mutant {mutant_id}",
-        operator,
-        "rule",
-        "RULE",
-        status,
-        2,
-        1.0,
+        test_id=test_id,
+        target="app:PROMPT",
+        mutant_id=mutant_id,
+        description=f"mutant {mutant_id}",
+        operator_name=operator,
+        original_snippet="rule",
+        mutated_snippet="RULE",
+        status=status,
+        sample_count=2,
+        llr=1.0,
         rules=("rule",),
     )
 
@@ -32,22 +32,26 @@ def test_html_and_markdown_order_survivors_and_escape_text() -> None:
         _execution("t.py::test_a", "survivor", MutantStatus.SURVIVED, operator="delete_constraint"),
         _execution("t.py::test_b", "survivor", MutantStatus.SURVIVED, operator="delete_constraint"),
         MutantExecution(
-            "t.py::test_a",
-            "app:PROMPT",
-            "pipe",
-            "a | b <!--\n<details> @team `x`",
-            "op",
-            "rule",
-            "RULE",
-            MutantStatus.KILLED,
-            2,
-            1.0,
+            test_id="t.py::test_a",
+            target="app:PROMPT",
+            mutant_id="pipe",
+            description="a | b <!--\n<details> @team `x`",
+            operator_name="op",
+            original_snippet="rule",
+            mutated_snippet="RULE",
+            status=MutantStatus.KILLED,
+            sample_count=2,
+            llr=1.0,
             rules=("rule",),
         ),
     ]
     baselines = [
-        BaselineRecord("t.py::test_flaky", "app:PROMPT", 5, 10, 0.5, BaselineState.UNSTABLE),
-        BaselineRecord("t.py::test_noisy", "app:PROMPT", 8, 10, 0.75, BaselineState.STABLE),
+        BaselineRecord(
+            test_id="t.py::test_flaky", target="app:PROMPT", successes=5, runs=10, p0=0.5, state=BaselineState.UNSTABLE
+        ),
+        BaselineRecord(
+            test_id="t.py::test_noisy", target="app:PROMPT", successes=8, runs=10, p0=0.75, state=BaselineState.STABLE
+        ),
     ]
     summary = summarize(executions)
 
@@ -82,6 +86,10 @@ def test_reports_show_operator_rates_constraints_behavior_and_warnings() -> None
         executions,
         [("app:PROMPT", "rule"), ("app:PROMPT", "never <b>shared</b>")],
         oracle=[OracleRecord("m1", "changed"), OracleRecord("m2", "suspected")],
+        probe_gaps=[
+            ProbeGap(test_id="t.py::test_<p>", target="app:PROMPT", mutant_ids=ids, reason="test skipped")
+            for ids in (("m1",), ("m2",), ("m2",))
+        ],
     )
 
     html = render_html(summary, executions, [])
@@ -92,6 +100,8 @@ def test_reports_show_operator_rates_constraints_behavior_and_warnings() -> None
         assert "1 mutant(s) had errors in other tests." in out
     assert "<li><code>never &lt;b&gt;shared&lt;/b&gt;</code> untested: no measured mutant</li>" in html
     assert "| ` never <b>shared</b> ` | ` untested: no measured mutant ` |" in md
+    assert "Probe test_&lt;p&gt; did not measure 2 mutant(s): test skipped" in html
+    assert "` Probe test_<p> did not measure 2 mutant(s): test skipped `" in md
     assert "mutant m1 (behavior changed)" in md
     assert "mutant m2 (behavior suspected)" in md
     assert "<em>behavior changed</em>" in html
@@ -112,11 +122,27 @@ def test_reports_handle_empty_and_all_baseline_states() -> None:
         assert expected in empty_html
 
     baselines = [
-        BaselineRecord("t.py::test_ok", "app:PROMPT", 10, 10, 0.917, BaselineState.STABLE),
-        BaselineRecord("t.py::test_noisy", "app:PROMPT", 8, 10, 0.75, BaselineState.STABLE),
-        BaselineRecord("t.py::test_flaky", "app:PROMPT", 5, 10, 0.5, BaselineState.UNSTABLE),
-        BaselineRecord("t.py::test_skip", "app:PROMPT", 0, 0, 0.5, BaselineState.SKIPPED),
-        BaselineRecord("t.py::test_err", "app:PROMPT", 0, 1, 0.333, BaselineState.ERRORED, error="boom"),
+        BaselineRecord(
+            test_id="t.py::test_ok", target="app:PROMPT", successes=10, runs=10, p0=0.917, state=BaselineState.STABLE
+        ),
+        BaselineRecord(
+            test_id="t.py::test_noisy", target="app:PROMPT", successes=8, runs=10, p0=0.75, state=BaselineState.STABLE
+        ),
+        BaselineRecord(
+            test_id="t.py::test_flaky", target="app:PROMPT", successes=5, runs=10, p0=0.5, state=BaselineState.UNSTABLE
+        ),
+        BaselineRecord(
+            test_id="t.py::test_skip", target="app:PROMPT", successes=0, runs=0, p0=0.5, state=BaselineState.SKIPPED
+        ),
+        BaselineRecord(
+            test_id="t.py::test_err",
+            target="app:PROMPT",
+            successes=0,
+            runs=1,
+            p0=0.333,
+            state=BaselineState.ERRORED,
+            error="boom",
+        ),
     ]
     html = render_html(summarize([]), [], baselines)
     for badge in ("STABLE", "NOISY", "FLAKY", "SKIPPED", "ERROR"):

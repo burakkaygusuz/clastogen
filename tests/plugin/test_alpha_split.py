@@ -21,7 +21,14 @@ FAILING_WEAK = WEAK.replace("assert agent.PROMPT", "assert not agent.PROMPT")
 def _tests_per_target(pytester: pytest.Pytester, out_name: str, *args: str) -> dict[str, int]:
     json_out = pytester.path / out_name
     pytester.runpytest_subprocess("--clastogen", f"--clastogen-json={json_out}", *args)
-    return json.loads(json_out.read_text(encoding="utf-8"))["tests_per_target"]
+    raw: object = json.loads(json_out.read_text(encoding="utf-8"))["tests_per_target"]
+    assert isinstance(raw, dict)
+    out: dict[str, int] = {}
+    for k, v in raw.items():
+        assert isinstance(k, str)
+        assert isinstance(v, int)
+        out[k] = v
+    return out
 
 
 @pytest.fixture

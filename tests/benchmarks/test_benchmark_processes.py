@@ -85,6 +85,7 @@ def test_study_cancels_a_sibling_when_a_run_ends_early(monkeypatch: pytest.Monke
         assert sibling_stopped.is_set()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="The benchmark uses POSIX process groups")
 def test_run_group_teardown_bounds_cleanup_and_handles_exited_group() -> None:
     with (
         patch.object(subprocess, "Popen") as popen,

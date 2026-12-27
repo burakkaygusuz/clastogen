@@ -40,7 +40,17 @@ def test_actions_and_unreadable_report_handling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     records = [
-        MutantExecution(name, "app:P", mid, "d", "custom", "original", "", status, rules=())
+        MutantExecution(
+            test_id=name,
+            target="app:P",
+            mutant_id=mid,
+            description="d",
+            operator_name="custom",
+            original_snippet="original",
+            mutated_snippet="",
+            status=status,
+            rules=(),
+        )
         for name, mid, status in [
             ("one", "a", MutantStatus.SURVIVED),
             ("two", "a", MutantStatus.SURVIVED),
