@@ -7,7 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from clastogen.core.config import ClastogenPluginState
-from clastogen.core.models import BODY_ERROR, CUSTOM_OPERATOR, MutantExecution, MutantStatus, OracleRecord
+from clastogen.core.models import CUSTOM_OPERATOR, ErrorKind, MutantExecution, MutantStatus, OracleRecord
 from clastogen.reporting import terminal
 from clastogen.reporting.scoring import summarize
 
@@ -191,7 +191,10 @@ def test_killing_test_and_body_error_advice(index: int, baseline: bool) -> None:
     killer = f"test_killer_{index}"
     killed = replace(_execution(MutantStatus.KILLED), test_id=f"t.py::{killer}")
     error = replace(
-        _execution(MutantStatus.ERROR), mutant_id="m2", error=("baseline: " if baseline else "") + BODY_ERROR
+        _execution(MutantStatus.ERROR),
+        mutant_id="m2",
+        error="baseline: reworded" if baseline else "reworded",
+        error_kind=ErrorKind.TEST_BODY,
     )
     lines = _write(ClastogenPluginState(executions=[killed, error]))
     assert any("KILLED" in line and f"by {killer}" in line for line in lines)

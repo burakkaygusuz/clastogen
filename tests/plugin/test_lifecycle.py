@@ -10,6 +10,7 @@ from clastogen.core.exceptions import TrialError
 from clastogen.core.models import (
     BaselineRecord,
     BaselineState,
+    ErrorKind,
     Mutant,
     MutantExecution,
     MutantStatus,
@@ -87,7 +88,7 @@ def test_enforces_rule():
 
 def test_trial_error_cause_stays_out_of_logs(caplog: pytest.LogCaptureFixture) -> None:
     def fail() -> bool:
-        raise TrialError("unexpected execution error: ValueError") from ValueError("private text")
+        raise TrialError(ErrorKind.TEST_BODY, "unexpected execution error: ValueError") from ValueError("private text")
 
     target = "clastogen.demo.mock_agent:BANKING_SYSTEM_PROMPT"
     for baseline in (True, False):

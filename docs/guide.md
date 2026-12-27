@@ -18,7 +18,7 @@ Start with errors and gaps in coverage. Then decide which surviving changes dese
 | `UNMEASURED`   | The next group of trials would exceed the [budget](#trial-budget).         | Narrow the selection or review the cap.                                            |
 | `SUPPRESSED`   | Your configuration excludes this mutant.                                   | Review the [reason](#suppress-mutants).                                            |
 
-The table lists statuses from highest to lowest priority. If tests disagree, the highest status wins. For example, a kill overrides another test’s error. A final `ERROR` fails the run even without a score threshold. If a stronger verdict hides an error, the report warns you. Check the JSON `executions` for the affected tests.
+The table lists statuses from highest to lowest priority. If tests disagree, the highest status wins. For example, a kill overrides another test’s error. A final `ERROR` fails the run even without a score threshold. If a stronger verdict hides an error, the report warns you. Check the JSON `executions` for the affected tests. Each `ERROR` there has an `error_kind`: `test_body`, `fixture_reset`, `injection`, `canary` (the test passes with an empty prompt) or `budget`.
 
 ### Compare the score with rule coverage
 

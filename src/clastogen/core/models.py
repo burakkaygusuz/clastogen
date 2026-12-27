@@ -29,13 +29,22 @@ class BaselineState(StrEnum):
     ERRORED = "ERRORED"
 
 
+class ErrorKind(StrEnum):
+    """Why a trial produced no outcome, or why a mutant ended as ERROR."""
+
+    BUDGET = "budget"
+    FIXTURE_RESET = "fixture_reset"
+    INJECTION = "injection"
+    TEST_BODY = "test_body"
+    CANARY = "canary"
+
+
 BASELINE_RUNS = 10
 MIN_BASELINE_RATE = 0.80
 MIN_BASELINE_P0 = (math.ceil(MIN_BASELINE_RATE * BASELINE_RUNS) + 1) / (BASELINE_RUNS + 2)
 NOISY_BASELINE_RATE = 0.90
 CANARY_RUNS = 3
 BUDGET_EXHAUSTED = "max-calls budget exhausted"
-BODY_ERROR = "unexpected execution error"
 
 
 CUSTOM_OPERATOR = "custom"
@@ -93,6 +102,7 @@ class MutantExecution:
     """Record of a single mutant evaluation by a test; sample_count, llr and fixed_n are None unless the SPRT ran.
 
     fixed_n is the sample size of a fixed-N test with the same error rates (see fixed_sample_size).
+    error_kind is set exactly when status is ERROR; error also explains some other statuses.
     """
 
     test_id: str
@@ -106,6 +116,7 @@ class MutantExecution:
     sample_count: int | None = None
     llr: float | None = None
     error: str | None = None
+    error_kind: ErrorKind | None = None
     fixed_n: int | None = None
     rules: tuple[str, ...]
 
@@ -121,6 +132,7 @@ class BaselineRecord:
     p0: float
     state: BaselineState
     error: str | None = None
+    error_kind: ErrorKind | None = None
 
     @property
     def stable(self) -> bool:

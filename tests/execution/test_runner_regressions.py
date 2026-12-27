@@ -8,7 +8,15 @@ import pytest
 
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.exceptions import TrialError, TrialSkipped
-from clastogen.core.models import BUDGET_EXHAUSTED, CANARY_RUNS, BaselineRecord, BaselineState, Mutant, MutantStatus
+from clastogen.core.models import (
+    BUDGET_EXHAUSTED,
+    CANARY_RUNS,
+    BaselineRecord,
+    BaselineState,
+    ErrorKind,
+    Mutant,
+    MutantStatus,
+)
 from clastogen.execution.checks import _apply_canary, _canary_passes, measure_baseline, run_oracle
 from clastogen.execution.runner import _baseline_rejected, _execution, run_mutation
 
@@ -147,7 +155,7 @@ def test_canary_passes_warnings_and_neutral_errors(caplog: pytest.LogCaptureFixt
     assert _canary_passes(budget.wrap(lambda: True), TARGET) is False
     assert BUDGET_EXHAUSTED in caplog.text
 
-    for exc in (TrialSkipped(), TrialError("unexpected execution error: IndexError")):
+    for exc in (TrialSkipped(), TrialError(ErrorKind.TEST_BODY, "unexpected execution error: IndexError")):
         caplog.clear()
 
         def failing(e: Exception = exc) -> bool:

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from clastogen.core.config import ClastogenPluginState, RunPlan
-from clastogen.core.models import BODY_ERROR, MutantExecution, MutantStatus, MutationSummary
+from clastogen.core.models import ErrorKind, MutantExecution, MutantStatus, MutationSummary
 from clastogen.reporting.format import (
     STATUS_STYLES,
     behavior_label,
@@ -98,8 +98,7 @@ def _write_outcome_notes(terminalreporter: _TerminalReporter, summary: MutationS
             yellow=True,
         )
 
-    # `in`, not `==`: a baseline crash is prefixed ("baseline: ...") and also comes from the test body.
-    body_errors = sum(r.status == MutantStatus.ERROR and BODY_ERROR in (r.error or "") for r in summary.results)
+    body_errors = sum(r.error_kind is ErrorKind.TEST_BODY for r in summary.results)
     if body_errors:
         terminalreporter.write_line(
             f"{body_errors} error(s) from an exception in the test body. If the exception means a bad reply, "

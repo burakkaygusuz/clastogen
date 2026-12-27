@@ -13,6 +13,7 @@ from clastogen.core.models import (
     BaselineRecord,
     BaselineState,
     Behavior,
+    ErrorKind,
     Mutant,
     MutantExecution,
     MutantStatus,
@@ -48,13 +49,13 @@ def measure_baseline(
 ) -> tuple[BaselineRecord, SPRTConfig | None]:
     """Reruns the passing test to estimate p0; the config is None unless record.state is STABLE."""
     outcomes = [True]
-    config = None
+    config = kind = None
     try:
         outcomes.extend(trial() for _ in range(BASELINE_RUNS - 1))
     except TrialSkipped:
         state, error = BaselineState.SKIPPED, _BASELINE_SKIPPED
     except TrialError as exc:
-        state, error = BaselineState.ERRORED, str(exc)
+        state, error, kind = BaselineState.ERRORED, str(exc), exc.kind
     else:
         config = config_from_baseline(
             outcomes, delta=params.delta, max_steps=params.max_steps, alpha=params.alpha, beta=params.beta
@@ -82,6 +83,7 @@ def measure_baseline(
         p0=estimate_p0(outcomes),
         state=state,
         error=error,
+        error_kind=kind,
     )
     return record, config
 
@@ -96,7 +98,7 @@ def _canary_passes(trial: Callable[[], bool], target: str) -> bool:
                 logger.debug("Canary skipped on empty prompt for target '%s'", target)
                 return False
             except TrialError as exc:
-                if str(exc) == BUDGET_EXHAUSTED:
+                if exc.kind is ErrorKind.BUDGET:
                     logger.warning("Canary aborted for target '%s': %s", target, exc)
                 else:
                     logger.debug("Canary errored on empty prompt for target '%s': %s", target, exc)
@@ -125,7 +127,10 @@ def _apply_canary(
     if not _canary_passes(trial, params.target):
         return evaluated
     return [
-        replace(e, status=MutantStatus.ERROR, error=_CANARY_PASSED) if e.status in unproven else e for e in evaluated
+        replace(e, status=MutantStatus.ERROR, error=_CANARY_PASSED, error_kind=ErrorKind.CANARY)
+        if e.status in unproven
+        else e
+        for e in evaluated
     ]
 
 

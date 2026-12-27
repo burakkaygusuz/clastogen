@@ -8,7 +8,7 @@ import pytest
 
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.exceptions import TrialError, TrialSkipped
-from clastogen.core.models import CANARY_RUNS, BaselineState, MutantStatus
+from clastogen.core.models import CANARY_RUNS, BaselineState, ErrorKind, MutantStatus
 from clastogen.execution.checks import _canary_passes, measure_baseline, run_oracle
 from clastogen.execution.runner import run_mutation
 from clastogen.reporting.html import _baselines_table
@@ -67,7 +67,7 @@ def test_measure_baseline_states_and_skipped_report(caplog: pytest.LogCaptureFix
 
     for exc, state, error in (
         (TrialSkipped(), BaselineState.SKIPPED, "test skipped during baseline"),
-        (TrialError("boom"), BaselineState.ERRORED, "boom"),
+        (TrialError(ErrorKind.TEST_BODY, "boom"), BaselineState.ERRORED, "boom"),
     ):
         record, config = measure_baseline(TEST_ID, _raising(exc), _params())
         assert config is None
@@ -122,13 +122,15 @@ def test_httpx_hook_reaches_a_prompt_copied_at_import_time() -> None:
 
 def test_run_mutation_handles_broken_skipped_and_trial_errors() -> None:
     for trial, p0, expected in (
-        (_raising(TrialError("boom")), None, (MutantStatus.ERROR, "baseline: boom")),
+        (_raising(TrialError(ErrorKind.TEST_BODY, "boom")), None, (MutantStatus.ERROR, "baseline: boom")),
         (_raising(TrialSkipped()), None, (MutantStatus.SKIPPED, None)),
-        (_raising(TrialError("boom")), 0.9, (MutantStatus.ERROR, "boom")),
+        (_raising(TrialError(ErrorKind.TEST_BODY, "boom")), 0.9, (MutantStatus.ERROR, "boom")),
     ):
         executions = run_mutation(TEST_ID, trial, _params(p0=p0), PROMPT, ClastogenPluginState()).executions
         assert executions
         assert {(e.status, e.error) for e in executions} == {expected}, f"p0={p0}, expected={expected}"
+        kind = ErrorKind.TEST_BODY if expected[0] is MutantStatus.ERROR else None
+        assert {e.error_kind for e in executions} == {kind}, f"p0={p0}, expected={expected}"
 
 
 def test_run_mutation_marks_suppressed_mutants_without_running_them() -> None:
@@ -137,7 +139,9 @@ def test_run_mutation_marks_suppressed_mutants_without_running_them() -> None:
     }
     state = ClastogenPluginState(suppressed_mutants=ids)
 
-    executions = run_mutation(TEST_ID, _raising(TrialError("never run")), _params(p0=0.9), PROMPT, state).executions
+    executions = run_mutation(
+        TEST_ID, _raising(TrialError(ErrorKind.TEST_BODY, "never run")), _params(p0=0.9), PROMPT, state
+    ).executions
 
     assert {(e.mutant_id, e.status) for e in executions} == {(i, MutantStatus.SUPPRESSED) for i in ids}
 
@@ -151,7 +155,14 @@ def test_oracle_labels_suppressed_budget_and_broken_probes() -> None:
     all_ids = {r.mutant_id for r in records}
     suppressed_state = ClastogenPluginState(suppressed_mutants=all_ids)
     assert (
-        run_oracle(TEST_ID, _raising(TrialError("never run")), _params(oracle_samples=10), 10, PROMPT, suppressed_state)
+        run_oracle(
+            TEST_ID,
+            _raising(TrialError(ErrorKind.TEST_BODY, "never run")),
+            _params(oracle_samples=10),
+            10,
+            PROMPT,
+            suppressed_state,
+        )
         == []
     )
 
@@ -162,7 +173,7 @@ def test_oracle_labels_suppressed_budget_and_broken_probes() -> None:
 
     for label, trial in (
         ("skipped", _raising(TrialSkipped())),
-        ("error", _raising(TrialError("boom"))),
+        ("error", _raising(TrialError(ErrorKind.TEST_BODY, "boom"))),
         ("flaky", lambda: False),
     ):
         assert run_oracle(TEST_ID, trial, _params(oracle_samples=10), 10, PROMPT, ClastogenPluginState()) == [], label

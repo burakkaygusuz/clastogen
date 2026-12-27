@@ -12,12 +12,17 @@ from clastogen.core.config import ClastogenPluginState
 from clastogen.core.models import (
     BaselineRecord,
     BaselineState,
+    ErrorKind,
     MutantExecution,
     MutantStatus,
     OracleRecord,
 )
 
 _RECORDS_KEY = "clastogen_records"
+
+
+def _error_kind(value: str | None) -> ErrorKind | None:
+    return None if value is None else ErrorKind(value)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,8 +49,13 @@ class Records:
         executions = [MutantExecution(**e) for e in payload["executions"]]
         return replace(
             cls(**payload),
-            baselines=[replace(b, state=BaselineState(b.state)) for b in baselines],
-            executions=[replace(e, status=MutantStatus(e.status), rules=tuple(e.rules)) for e in executions],
+            baselines=[
+                replace(b, state=BaselineState(b.state), error_kind=_error_kind(b.error_kind)) for b in baselines
+            ],
+            executions=[
+                replace(e, status=MutantStatus(e.status), error_kind=_error_kind(e.error_kind), rules=tuple(e.rules))
+                for e in executions
+            ],
             constraints=[(target, rule) for target, rule in payload["constraints"]],
             unmutated=[(target, sentence) for target, sentence in payload["unmutated"]],
             oracle=[OracleRecord(**o) for o in payload["oracle"]],

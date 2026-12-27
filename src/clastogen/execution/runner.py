@@ -13,6 +13,7 @@ from clastogen.core.models import (
     BaselineRecord,
     BaselineState,
     CustomMutant,
+    ErrorKind,
     Mutant,
     MutantExecution,
     MutantStatus,
@@ -33,6 +34,7 @@ def _execution(
     sample_count: int | None = None,
     llr: float | None = None,
     error: str | None = None,
+    error_kind: ErrorKind | None = None,
     fixed_n: int | None = None,
 ) -> MutantExecution:
     return MutantExecution(
@@ -47,6 +49,7 @@ def _execution(
         sample_count=sample_count,
         llr=llr,
         error=error,
+        error_kind=error_kind,
         fixed_n=fixed_n,
         rules=mutant.rules,
     )
@@ -62,7 +65,7 @@ def _evaluate_mutant(test_id: str, trial: Callable[[], bool], mutant: Mutant, sp
         return _execution(test_id, mutant, MutantStatus.SKIPPED)
     except TrialError as exc:
         logger.warning("Mutant [%s] ERROR in test '%s': %s", mutant.id, test_id, exc)
-        return _execution(test_id, mutant, MutantStatus.ERROR, error=str(exc))
+        return _execution(test_id, mutant, MutantStatus.ERROR, error=str(exc), error_kind=exc.kind)
 
     status = MutantStatus(res.decision.value)
     logger.debug(
@@ -146,7 +149,7 @@ def _baseline_rejected(test_id: str, mutants: Sequence[Mutant], baseline: Baseli
             raise ValueError("cannot reject mutants for a stable baseline")
         case _:
             assert_never(baseline.state)
-    return [_execution(test_id, m, status, error=reason) for m in mutants]
+    return [_execution(test_id, m, status, error=reason, error_kind=baseline.error_kind) for m in mutants]
 
 
 def _unmeasured(test_id: str, mutants: Sequence[Mutant]) -> list[MutantExecution]:

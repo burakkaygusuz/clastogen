@@ -9,6 +9,7 @@ from clastogen.core.models import (
     MIN_BASELINE_P0,
     BaselineRecord,
     CustomMutant,
+    ErrorKind,
     MutantExecution,
     MutationSummary,
     OracleRecord,
@@ -51,7 +52,7 @@ class TrialBudget:
         def counted() -> bool:
             if self._remaining is not None:
                 if self._remaining <= 0:
-                    raise TrialError(BUDGET_EXHAUSTED)
+                    raise TrialError(ErrorKind.BUDGET, BUDGET_EXHAUSTED)
                 self._remaining -= 1
             return trial()
 
