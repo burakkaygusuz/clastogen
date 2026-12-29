@@ -122,7 +122,7 @@ def test_option_bounds_boundaries_and_inert_warnings(pytester: pytest.Pytester) 
     assert res.ret == pytest.ExitCode.USAGE_ERROR
     assert "--clastogen-max-calls must be at least 1" in res.stderr.str()
 
-    for value in ("nan", "inf", "-5", "150"):
+    for value in ("nan", "inf", "-5", "100.5"):
         res = pytester.runpytest("--clastogen", f"--clastogen-fail-under={value}")
         assert res.ret == pytest.ExitCode.USAGE_ERROR, value
         assert "--clastogen-fail-under must be between 0 and 100" in res.stderr.str(), value

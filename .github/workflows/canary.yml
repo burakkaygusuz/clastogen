@@ -28,8 +28,8 @@ jobs:
           uv sync --locked
           uv pip install --upgrade --prerelease allow pytest
 
-      - name: Run test suite
-        run: uv run --no-sync pytest
+      - name: Run test suite on new random examples
+        run: uv run --no-sync pytest --hypothesis-profile=default
 
       - name: Run examples under Clastogen with pytest-xdist
         run: uv run --no-sync pytest --clastogen -n 2 examples/

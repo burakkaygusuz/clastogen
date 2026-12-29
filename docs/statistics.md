@@ -145,7 +145,7 @@ Clastogen counts selected tests after pytest applies filters. See [how the count
 
 ### Savings against a fixed sample size
 
-The `Calls` line compares observed sequential trials with a hypothetical fixed sample size. Clastogen runs only the sequential test.
+With `-v`, the `Calls` line compares observed sequential trials with a hypothetical fixed sample size. Clastogen runs only the sequential test.
 
 - `calls` counts each mutant trial for each test, including trials that end without a decision. It excludes baseline, canary and probe trials.
 - `fixed_calls` adds up the smallest fixed sample sizes that meet the same error targets for those evaluations. If the search finds no solution up to 2,000, it counts 2,000. This gives a lower bound on savings.

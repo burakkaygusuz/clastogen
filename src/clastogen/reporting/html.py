@@ -1,4 +1,4 @@
-"""Self-contained HTML report renderer with inline SVG/CSS charts."""
+"""Self-contained HTML report renderer."""
 
 from collections.abc import Sequence
 from html import escape
@@ -58,52 +58,6 @@ def _cards(summary: MutationSummary) -> str:
         if n
     ]
     return f'<div class="cards">{"".join(cards)}</div>'
-
-
-def _donut(summary: MutationSummary) -> str:
-    """Status distribution as SVG circle segments; r=15.915 makes the circumference 100 so dash lengths are percents."""
-    arcs: list[str] = []
-    legend: list[str] = []
-    offset = 25.0
-    for s, n in summary.counts.items():
-        pct = n / summary.total * 100 if summary.total else 0.0
-        if not n:
-            continue
-        arcs.append(
-            f'<circle cx="21" cy="21" r="15.915" fill="none" stroke-width="6" style="stroke:{fmt.STATUS_STYLES[s].color}" '
-            f'stroke-dasharray="{pct:.3f} {100 - pct:.3f}" stroke-dashoffset="{offset:.3f}"/>'
-        )
-        legend.append(
-            f'<li><span class="sw" style="background:{fmt.STATUS_STYLES[s].color}"></span>{s.value.lower()}'
-            f" <code>{n} · {pct:.0f}%</code></li>"
-        )
-        offset -= pct
-    return (
-        '<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="Mutant status distribution">'
-        '<circle cx="21" cy="21" r="15.915" fill="none" stroke-width="6" style="stroke:var(--line)"/>'
-        f'{"".join(arcs)}<text x="21" y="22" text-anchor="middle" class="dn">{summary.total}</text>'
-        '<text x="21" y="26.5" text-anchor="middle" class="dl">mutants</text></svg>'
-        f'<ul class="legend">{"".join(legend)}</ul></div>'
-    )
-
-
-def _llr_chart(results: Sequence[MutantExecution]) -> str:
-    measured = [(r, r.llr) for r in results if r.status in scoring.MEASURED and r.llr is not None]
-    if not measured:
-        return '<p class="empty">No measured mutants.</p>'
-    scale = max(abs(llr) for _, llr in measured) or 1.0
-    rows = "".join(
-        f"<code>{escape(r.mutant_id)}</code>"
-        f'<div class="track" title="{escape(r.description)}"><span style="{"left" if llr >= 0 else "right"}:50%;'
-        f'width:{abs(llr) / scale * 50:.2f}%;background:{fmt.STATUS_STYLES[r.status].color}"></span></div>'
-        f"<code>{llr:+.2f} · {r.sample_count} runs</code>"
-        for r, llr in measured
-    )
-    return (
-        f'<div class="llr">{rows}</div>'
-        '<p class="note">Cumulative SPRT log-likelihood ratio at the decision: right of center favours a broken '
-        "prompt (KILLED), left favours an unchanged one (SURVIVED).</p>"
-    )
 
 
 def _matrix(results: Sequence[MutantExecution], executions: Sequence[MutantExecution]) -> str:
@@ -167,7 +121,8 @@ def _results_table(
     return (
         '<div class="scroll"><table><thead><tr><th>Status</th><th>Mutant</th><th>Tests</th><th>Runs</th><th>LLR</th>'
         f"</tr></thead><tbody>{rows}</tbody></table></div>"
-        '<p class="note">Tests: the test that killed the mutant, or every test that still passed with it.</p>'
+        '<p class="note">Tests: the test that killed the mutant, or every test that still passed with it. '
+        "LLR: the evidence that the test noticed the change (positive) or did not (negative).</p>"
     )
 
 
@@ -216,17 +171,16 @@ def _coverage(summary: MutationSummary) -> str:
 def render_html(
     summary: MutationSummary, executions: Sequence[MutantExecution], baselines: Sequence[BaselineRecord]
 ) -> str:
-    """Renders a self-contained HTML report with inline SVG/CSS charts and no external assets."""
+    """Renders a self-contained HTML report with no external assets."""
     results = fmt.by_status(summary.results)
+    errors = "".join(map(_error, fmt.hidden_error_lines(summary, executions)))
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>Clastogen Report</title><style>{_CSS}</style></head><body><main>"
         "<h1>Clastogen Mutation Testing Report</h1>"
         '<p class="sub">Score = killed / (killed + survived + inconclusive).</p>'
-        f"{_error(scoring.execution_warning(results, executions))}{_cards(summary)}{_coverage(summary)}"
-        f'<div class="charts"><div class="panel"><h3>Status distribution</h3>{_donut(summary)}</div>'
-        f'<div class="panel"><h3>SPRT evidence per mutant</h3>{_llr_chart(results)}</div></div>'
+        f"{_cards(summary)}{errors}{_coverage(summary)}"
         f"<h2>Kill matrix</h2>{_matrix(results, executions)}"
         f"<h2>Mutants</h2>{_results_table(summary, results, executions)}"
         f"<h2>Baselines</h2>{_baselines_table(baselines)}</main></body></html>"

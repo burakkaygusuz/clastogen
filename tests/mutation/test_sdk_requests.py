@@ -84,7 +84,8 @@ def test_openai_sync_async_outside_context_and_plain_httpx_clients() -> None:
     assert [m["content"] for m in async_seen[0]["messages"]] == [MUTATED, ORIGINAL]
 
     httpx_seen: list[dict[str, Any]] = []
-    plain_client = openai.OpenAI(api_key="k", http_client=httpx.Client(transport=_transport(CHAT_REPLY, httpx_seen)))  # ty: ignore[invalid-argument-type]
+    http_client: Any = httpx.Client(transport=_transport(CHAT_REPLY, httpx_seen))
+    plain_client = openai.OpenAI(api_key="k", http_client=http_client)
     with rewrite_requests(ORIGINAL, MUTATED):
         _openai_call(plain_client)
     assert httpx_seen[0]["messages"][0]["content"] == MUTATED

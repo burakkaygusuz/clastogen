@@ -14,6 +14,7 @@ from clastogen.mutation.operators import (
     SCOPE_REPLACEMENTS,
     WEAKENING_REPLACEMENTS,
     Operator,
+    OperatorName,
     ReplacementTable,
     _block_mutant,
     _delete_mutant,
@@ -134,7 +135,7 @@ class PromptMutator:
             step = len(lanes) / max_mutants
             lanes = [lanes[int(i * step)] for i in range(max_mutants)]
 
-        def replace(table: ReplacementTable, operator_name: str, verb: str) -> Operator:
+        def replace(table: ReplacementTable, operator_name: OperatorName, verb: str) -> Operator:
             return partial(
                 _replace_mutant,
                 self.target_symbol,

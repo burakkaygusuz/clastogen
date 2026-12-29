@@ -18,7 +18,7 @@ Start with errors and gaps in coverage. Then decide which surviving changes dese
 | `UNMEASURED`   | The next group of trials would exceed the [budget](#trial-budget).         | Narrow the selection or review the cap.                                            |
 | `SUPPRESSED`   | Your configuration excludes this mutant.                                   | Review the [reason](#suppress-mutants).                                            |
 
-The table lists statuses from highest to lowest priority. If tests disagree, the highest status wins. For example, a kill overrides another test’s error. A final `ERROR` fails the run even without a score threshold. If a stronger verdict hides an error, the report warns you. Check the JSON `executions` for the affected tests. Each `ERROR` there has an `error_kind`: `test_body`, `fixture_reset`, `injection`, `canary` (the test passes with an empty prompt) or `budget`.
+The table lists statuses from highest to lowest priority. If tests disagree, the highest status wins. For example, a kill overrides another test’s error. A final `ERROR` fails the run even without a score threshold. If a stronger verdict hides an error, the report names the test and the reason. In the JSON `executions`, each `ERROR` has an `error_kind`: `test_body`, `fixture_reset`, `injection`, `canary` (the test passes with an empty prompt) or `budget`.
 
 ### Compare the score with rule coverage
 
@@ -32,9 +32,9 @@ The table lists statuses from highest to lowest priority. If tests disagree, the
 | `survived`  | At least one mutant had a measured result, but none was killed. This includes inconclusive results.  |
 | `untested`  | No mutant of this rule had a measured result. Check the cap, errors, skips, budget and suppressions. |
 
-The terminal lists the ten weakest rules first. Use `-v` for all rules. Each row shows kills out of measured mutants. If several tests killed a mutant, `killed_by` names the first test ID in sorted order. Parallel runs can have different sets of killers.
+The terminal lists up to ten rules without a kill. Use `-v` for all rules. Each row shows kills out of measured mutants. If several tests killed a mutant, `killed_by` names the first test ID in sorted order. Parallel runs can have different sets of killers.
 
-Check **By operator** for changes that often escape detection. A model may still obey a weakened instruction. A missed deletion may deserve closer attention. Read **Unmutated sentences** for rules Clastogen missed outside example blocks. Deleting a section can still remove these sentences.
+With `-v`, check **By operator** for changes that often escape detection. A model may still obey a weakened instruction. A missed deletion may deserve closer attention. Read **Unmutated sentences** for rules Clastogen missed outside example blocks. Deleting a section can still remove these sentences.
 
 ### Diagnose errors and unstable tests
 
@@ -73,7 +73,7 @@ A report write failure fails the run. Clastogen still attempts the other reports
 
 **Review reports before sharing.** They contain prompt text. Error summaries omit exception messages, but logs can include messages and tracebacks. Use `-rA` or `-rP` to inspect them locally.
 
-From the repository, run `python skills/clastogen/scripts/survivors.py --actions PATH` on a JSON report for suggested next steps. Omit `--actions` for a JSON summary. In the full report, `results` contains one merged verdict per mutant. To find tests that passed with a survivor, filter `executions` by both `mutant_id` and `status == "SURVIVED"`.
+The terminal shows what needs work. Add `-v` for kills, stable baselines, results by operator and call counts. In the JSON report, `results` contains one merged verdict per mutant. To find tests that passed with a survivor, filter `executions` by both `mutant_id` and `status == "SURVIVED"`.
 
 ### Marker options
 
@@ -218,7 +218,7 @@ Tests spend the budget in execution order. An early probe can use the entire all
 
 With xdist, each worker receives `N // workers`. Set `N` at least as high as the worker count. Workers cannot share unused trials. A replacement for a crashed worker gets no extra trials because the controller cannot know how many the original worker spent. An unmeasured mutant fails the score gate only when you set `--clastogen-fail-under`.
 
-The summary’s `Calls` line counts trials from completed sequential tests, including those invalidated by the empty-prompt check. It excludes baseline, canary and probe trials. Use the preview to estimate cost.
+The `Calls` line (`-v`) counts trials from completed sequential tests, including those invalidated by the empty-prompt check. It excludes baseline, canary and probe trials. Use the preview to estimate cost.
 
 ## Suppress mutants
 

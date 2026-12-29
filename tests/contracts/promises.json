@@ -1,0 +1,338 @@
+{
+  "python": {
+    "SPRT": "(config)",
+    "Mutant": "(id, target_symbol, operator_name, original_snippet, mutated_snippet, mutated_prompt, description, rules=())",
+    "PassRateResult": "(passed, observed_rate, sample_count, success_count, ci_lower, ci_upper, confidence, decided, description=None)",
+    "PromptMutator": "(target_symbol='SYSTEM_PROMPT', custom=())",
+    "RegressionResult": "(regressed, p_value, test_name, baseline_rate, candidate_rate, sample_count, description=None)",
+    "SPRTConfig": "(alpha=0.05, beta=0.1, p0=0.9, p1=0.6, max_steps=20)",
+    "SPRTResult": "(decision, sample_count, cumulative_llr, passes)",
+    "assert_no_regression": "(baseline_fn, candidate_fn, confidence=0.95, sample_count=30, paired=True, description=None)",
+    "assert_pass_rate": "(evaluator, min_rate=0.9, tolerance=0.2, confidence=0.95, max_samples=50, description=None)",
+    "compute_wilson_interval": "(successes, total, confidence=0.95)",
+    "evaluate_pass_rate": "(evaluator, min_rate=0.9, tolerance=0.2, confidence=0.95, max_samples=50, description=None)",
+    "evaluate_regression": "(baseline_fn, candidate_fn, confidence=0.95, sample_count=30, paired=True, description=None)",
+    "override_prompt": "(target_spec, mutated_text)"
+  },
+  "marker": "(target, max_mutants=5, delta=0.3, p0=None, max_steps=20, alpha=0.05, beta=0.1, oracle_samples=None)",
+  "options": [
+    "--clastogen",
+    "--clastogen-oracle",
+    "--clastogen-max-calls",
+    "--clastogen-fail-under",
+    "--clastogen-json",
+    "--clastogen-html",
+    "--clastogen-md"
+  ],
+  "decisions": [
+    "KILLED",
+    "SURVIVED",
+    "INCONCLUSIVE"
+  ],
+  "statuses": [
+    "KILLED",
+    "SURVIVED",
+    "INCONCLUSIVE",
+    "ERROR",
+    "SKIPPED",
+    "UNMEASURED",
+    "SUPPRESSED"
+  ],
+  "baseline_states": [
+    "STABLE",
+    "UNSTABLE",
+    "SKIPPED",
+    "ERRORED"
+  ],
+  "error_kinds": [
+    "budget",
+    "fixture_reset",
+    "injection",
+    "test_body",
+    "canary"
+  ],
+  "mutant_ids": {
+    "31b1827b2634": "delete_section",
+    "a3f4458a9978": "change_threshold",
+    "61c252d07622": "change_threshold",
+    "e630d29a55de": "delete_example",
+    "9c185f1a2c3a": "drop_exception",
+    "616b6a9028e6": "flip_comparator",
+    "1719729ed990": "invert_negation",
+    "cd1543bda794": "scope_swap",
+    "f6d31e7f43d8": "weaken_modal",
+    "0d3730fb1842": "delete_constraint",
+    "bb2c6c0cdc54": "delete_constraint"
+  },
+  "json_report": {
+    "mutation_score": "float",
+    "mutation_score_ci95": [
+      "float"
+    ],
+    "total_mutants": "int",
+    "counts": {
+      "KILLED": "int",
+      "SURVIVED": "int",
+      "INCONCLUSIVE": "int",
+      "ERROR": "int",
+      "SKIPPED": "int",
+      "UNMEASURED": "int",
+      "SUPPRESSED": "int"
+    },
+    "tests_per_target": {
+      "a:P": "int"
+    },
+    "calls": "int",
+    "fixed_calls": "int",
+    "by_operator": {
+      "op": {
+        "killed": "int",
+        "measured": "int",
+        "kill_rate": "float"
+      }
+    },
+    "constraint_coverage": {
+      "total": "int",
+      "killed": "int",
+      "survived": "int",
+      "percent": "float",
+      "merge_rule": "str",
+      "rules": [
+        {
+          "target": "str",
+          "rule": "str",
+          "killed": "int",
+          "mutants": "int",
+          "killed_by": "str",
+          "status": "str"
+        }
+      ]
+    },
+    "unmutated_sentences": [
+      {
+        "target": "str",
+        "sentence": "str"
+      }
+    ],
+    "results": [
+      {
+        "test_id": "str",
+        "target": "str",
+        "mutant_id": "str",
+        "description": "str",
+        "operator_name": "str",
+        "original_snippet": "str",
+        "mutated_snippet": "str",
+        "status": "str",
+        "sample_count": "int",
+        "llr": "float",
+        "error": "str",
+        "error_kind": "str",
+        "fixed_n": "int",
+        "rules": [
+          "str"
+        ]
+      }
+    ],
+    "executions": [
+      {
+        "test_id": "str",
+        "target": "str",
+        "mutant_id": "str",
+        "description": "str",
+        "operator_name": "str",
+        "original_snippet": "str",
+        "mutated_snippet": "str",
+        "status": "str",
+        "sample_count": "int",
+        "llr": "float",
+        "error": "str",
+        "error_kind": "str",
+        "fixed_n": "int",
+        "rules": [
+          "str"
+        ]
+      }
+    ],
+    "baselines": [
+      {
+        "test_id": "str",
+        "target": "str",
+        "successes": "int",
+        "runs": "int",
+        "p0": "float",
+        "state": "str",
+        "error": "str",
+        "error_kind": "str",
+        "stable": "bool",
+        "noisy": "bool"
+      }
+    ],
+    "behavior": {
+      "caught": "int",
+      "blind_spots": "int",
+      "no_change_found": "int",
+      "false_kills": "int",
+      "suspected": "int",
+      "unlabelled": "int",
+      "exposure_percent": "float",
+      "labels": {
+        "m": "str"
+      }
+    },
+    "unmeasured_probes": [
+      {
+        "test_id": "str",
+        "target": "str",
+        "mutant_ids": [
+          "str"
+        ],
+        "reason": "str"
+      }
+    ]
+  },
+  "dependencies": [
+    "pytest>=9.0.0"
+  ],
+  "checks": [
+    "ruff check .",
+    "ruff format --check .",
+    "ty check --error-on-warning",
+    "coverage run -m pytest -q -n auto --maxprocesses 6",
+    "pytest --clastogen -n 2 --pyargs clastogen.demo",
+    "pytest --clastogen -n 2 examples/",
+    "coverage combine -q",
+    "coverage report --skip-covered"
+  ],
+  "ci": [
+    "uv run --locked --no-build python scripts/check.py"
+  ],
+  "ruff": {
+    "preview": true,
+    "explicit-preview-rules": true,
+    "select": [
+      "ALL",
+      "PLW1514"
+    ],
+    "ignore": [
+      "COM812",
+      "CPY",
+      "D",
+      "E501",
+      "EM",
+      "FBT",
+      "N818",
+      "PLR0913",
+      "PLR0917",
+      "PLR2004",
+      "TC001",
+      "TC002",
+      "TC003",
+      "TRY003"
+    ],
+    "allowed-confusables": [
+      "ı"
+    ],
+    "per-file-ignores": {
+      "src/clastogen/execution/trial.py": [
+        "SLF001"
+      ],
+      "src/clastogen/pytest_plugin/plugin.py": [
+        "ARG001"
+      ],
+      "src/clastogen/pytest_plugin/validation.py": [
+        "PLC0415"
+      ],
+      "tests/*": [
+        "S101",
+        "S311",
+        "S603",
+        "ARG",
+        "INP001",
+        "SLF001",
+        "PLC0415"
+      ],
+      "scripts/*": [
+        "S101",
+        "S311",
+        "S603",
+        "T20",
+        "INP001"
+      ],
+      "examples/*": [
+        "S101",
+        "S311",
+        "ARG002"
+      ],
+      "src/clastogen/demo/*": [
+        "S101"
+      ],
+      "fuzz/*": [
+        "S101",
+        "INP001"
+      ],
+      "benchmarks/*": [
+        "S101",
+        "T20",
+        "S603",
+        "S607",
+        "INP001"
+      ]
+    }
+  },
+  "ty": {
+    "environment": {
+      "python-platform": "linux",
+      "extra-paths": [
+        "benchmarks/support_desk"
+      ]
+    },
+    "analysis": {
+      "allowed-unresolved-imports": [
+        "deepeval.**",
+        "atheris"
+      ]
+    },
+    "rules": {
+      "all": "error"
+    }
+  },
+  "pytest": {
+    "ini_options": {
+      "testpaths": [
+        "tests"
+      ],
+      "pythonpath": [
+        "src",
+        "."
+      ],
+      "addopts": [
+        "--import-mode=importlib"
+      ],
+      "strict": true,
+      "filterwarnings": [
+        "error"
+      ]
+    }
+  },
+  "coverage": {
+    "run": {
+      "source": [
+        "src/clastogen"
+      ],
+      "branch": true,
+      "parallel": true,
+      "patch": [
+        "subprocess"
+      ]
+    },
+    "report": {
+      "fail_under": 100,
+      "show_missing": true,
+      "exclude_lines": [
+        "if TYPE_CHECKING:",
+        "case _:\\n\\s+assert_never\\("
+      ]
+    }
+  }
+}

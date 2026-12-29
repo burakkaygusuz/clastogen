@@ -9,11 +9,12 @@ import pytest
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.custom_mutants import load_custom_mutants
 from clastogen.core.models import MutantStatus, MutationSummary
+from clastogen.core.records import Records
 from clastogen.core.suppressions import load_suppressions
 from clastogen.execution.checks import run_oracle
 from clastogen.execution.runner import run_mutation
 from clastogen.execution.trial import expected_to_fail, run_trial, soft_failed
-from clastogen.pytest_plugin.records import _RECORDS_KEY, Records, _RecordCollector
+from clastogen.pytest_plugin.records import _RECORDS_KEY, _RecordCollector
 from clastogen.pytest_plugin.validation import (
     _check_clastogen_dir,
     _check_marker,
@@ -102,18 +103,9 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, None, None]:
     state = item.config.stash[STATE_KEY]
     trial = partial(run_trial, item)
     if params.oracle_samples is None:
-        run = run_mutation(item.nodeid, trial, params, prompt_text, state)
-        records = Records(
-            baselines=run.baselines,
-            executions=run.executions,
-            constraints=run.constraints,
-            unmutated=run.unmutated,
-            tests={params.target: state.tests.get(params.target, 1)},
-            targets=[params.target],
-        )
+        records = run_mutation(item.nodeid, trial, params, prompt_text, state)
     elif item.config.getoption("--clastogen-oracle", False):
-        probe = run_oracle(item.nodeid, trial, params, params.oracle_samples, prompt_text, state)
-        records = Records(oracle=probe.labels, probe_gaps=probe.gaps, targets=[params.target])
+        records = run_oracle(item.nodeid, trial, params, params.oracle_samples, prompt_text, state)
     else:
         # Still record that a marked probe ran so terminal summary emits the --clastogen-oracle hint.
         records = Records()
@@ -160,7 +152,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     try:
         marked = _validate_marked_items(session.items)
         repeats = getattr(config, "workerinput", {}).get("clastogen_repeats", 1) if is_worker else 1
-        state.tests = _count_target_tests(marked, repeats)
+        state.records.tests.update(_count_target_tests(marked, repeats))
         _check_nested_clastogen_dirs(config, {m.item.path.parent for m in marked})
         for m in marked:
             _check_marker(m.item, m.params, state)
@@ -204,10 +196,11 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         or session.config.option.collectonly
     ):
         return
-    state.baselines.sort(key=lambda b: b.test_id)
-    state.executions.sort(key=lambda r: (r.mutant_id, r.test_id))
+    found = state.records
+    found.baselines.sort(key=lambda b: b.test_id)
+    found.executions.sort(key=lambda r: (r.mutant_id, r.test_id))
     summary = summarize(
-        state.executions, state.constraints, state.oracle, state.unmutated, state.tests, state.probe_gaps
+        found.executions, found.constraints, found.oracle, found.unmutated, found.tests, found.probe_gaps
     )
     state.summary = summary
 
@@ -215,7 +208,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     for option, render, _ in _REPORTS:
         if path := session.config.getoption(option, None):
             try:
-                _write_report(path, render(summary, state.executions, state.baselines))
+                _write_report(path, render(summary, found.executions, found.baselines))
             except OSError as exc:
                 problems.append(f"cannot write {option} {path}: {exc}")
 

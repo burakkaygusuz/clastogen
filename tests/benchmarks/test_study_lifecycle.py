@@ -85,7 +85,7 @@ def test_only_complete_runs_can_start_probes(
                 "baselines": [{"noisy": False}],
             }
             if mode != "missing":
-                path.write_text("{" if mode == "invalid" else json.dumps(report))
+                path.write_text("{" if mode == "invalid" else json.dumps(report), encoding="utf-8")
             return subprocess.CompletedProcess(command, int(mode == "failed"))
 
         study.pi_client.run_group.side_effect = simulate

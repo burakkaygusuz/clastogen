@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from threading import Event
-from typing import TypedDict, cast
+from typing import TypedDict
 
 import oracle
 import pi_client
@@ -134,7 +134,7 @@ def run_once(repeat: int, expected: set[str], cancelled: Event | None = None) ->
     if not complete:
         raise RuntimeError(f"Incomplete report for run {repeat}. See {log}")
     pending.replace(out)
-    return cast("RunReport", report)
+    return RunReport(**report)
 
 
 def run_study(expected: set[str]) -> list[RunReport]:

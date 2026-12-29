@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from typing import TypedDict, assert_never
 
@@ -106,15 +106,14 @@ def weakest_first(rules: Iterable[RuleCoverage]) -> list[RuleCoverage]:
     return sorted(rules, key=lambda r: ("untested", "survived", "killed").index(r.status))
 
 
-def execution_warning(results: Iterable[MutantExecution], executions: Iterable[MutantExecution]) -> str | None:
-    """Keep individual errors visible even when stronger verdicts win the score."""
-    failed = {r.mutant_id for r in executions if r.status == MutantStatus.ERROR}
-    if not failed:
-        return None
-    hidden = sum(r.mutant_id in failed and r.status != MutantStatus.ERROR for r in results)
-    if not hidden:
-        return None
-    return f"{hidden} mutant(s) had errors in other tests. Review the JSON executions before relying on the score."
+def hidden_errors(summary: MutationSummary, executions: Iterable[MutantExecution]) -> dict[tuple[str, str | None], int]:
+    """Counts, per (test ID, error), the errors that a stronger verdict of another test keeps out of the results."""
+    final = {r.mutant_id: r.status for r in summary.results}
+    return Counter(
+        (e.test_id, e.error)
+        for e in executions
+        if e.status == MutantStatus.ERROR and final[e.mutant_id] != MutantStatus.ERROR
+    )
 
 
 def survivor_tests(executions: Iterable[MutantExecution]) -> dict[str, list[str]]:

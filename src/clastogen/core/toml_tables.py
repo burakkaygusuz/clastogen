@@ -5,11 +5,6 @@ from pathlib import Path
 import pytest
 
 
-def has_control_character(text: str) -> bool:
-    """True for a control character other than tab and line breaks; it would reach the terminal and the reports."""
-    return any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in text)
-
-
 def read_toml_tables(path: Path, key: str, fields: tuple[str, ...]) -> list[dict[str, object]]:
     """Reads the [[key]] tables of a TOML file; [] when the file is missing.
 
@@ -40,3 +35,20 @@ def read_toml_tables(path: Path, key: str, fields: tuple[str, ...]) -> list[dict
             )
         checked.append(row)
     return checked
+
+
+def text_field(path: Path, entry: dict[str, object], name: str, *, may_be_empty: bool = False) -> str:
+    """Returns a required string of a table; raises pytest.UsageError when it is missing, blank or not safe to print.
+
+    A control character other than tab and line breaks would reach the terminal and the reports.
+    """
+    if name not in entry:
+        raise pytest.UsageError(f"Entry in '{path}' is missing '{name}': {entry}")
+    value = entry[name]
+    if not isinstance(value, str):
+        raise pytest.UsageError(f"Entry in '{path}': '{name}' must be a string: {entry}")
+    if not may_be_empty and not value.strip():
+        raise pytest.UsageError(f"Entry in '{path}' has an empty '{name}': {entry}")
+    if any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in value):
+        raise pytest.UsageError(f"Entry in '{path}' has a control character in '{name}': {entry}")
+    return value

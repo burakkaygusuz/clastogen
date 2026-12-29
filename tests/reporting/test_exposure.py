@@ -7,9 +7,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from clastogen.core.models import Behavior, MutantExecution, MutantStatus, OracleRecord
+from clastogen.core.models import Behavior, ErrorKind, MutantExecution, MutantStatus, OracleRecord
 from clastogen.reporting.format import behavior_label, coverage_line, exposure_line, operator_line
-from clastogen.reporting.scoring import execution_warning, exposure, operator_rates, summarize
+from clastogen.reporting.scoring import exposure, hidden_errors, operator_rates, summarize
 
 
 def _exec(mutant_id: str, status: MutantStatus, test_id: str = "t::a") -> MutantExecution:
@@ -22,13 +22,14 @@ def _exec(mutant_id: str, status: MutantStatus, test_id: str = "t::a") -> Mutant
         original_snippet="rule",
         mutated_snippet="RULE",
         status=status,
+        error_kind=ErrorKind.TEST_BODY if status == MutantStatus.ERROR else None,
         sample_count=3,
         llr=0.5,
         rules=("rule",),
     )
 
 
-def test_execution_warning_operator_rates_and_coverage() -> None:
+def test_hidden_errors_operator_rates_and_coverage() -> None:
     def run(mutant_id: str, op: str, rule: str, status: MutantStatus) -> MutantExecution:
         return replace(_exec(mutant_id, status), operator_name=op, original_snippet=rule, rules=(rule,))
 
@@ -51,13 +52,11 @@ def test_execution_warning_operator_rates_and_coverage() -> None:
     assert coverage_line(summarize([])) is None
 
     no_err = [_exec("m1", MutantStatus.KILLED)]
-    assert execution_warning(summarize(no_err).results, no_err) is None
+    assert not hidden_errors(summarize(no_err), no_err)
     only_err = [_exec("m1", MutantStatus.ERROR)]
-    assert execution_warning(summarize(only_err).results, only_err) is None
+    assert not hidden_errors(summarize(only_err), only_err)
     hidden_err = [_exec("m1", MutantStatus.KILLED, "t::a"), _exec("m1", MutantStatus.ERROR, "t::b")]
-    warning = execution_warning(summarize(hidden_err).results, hidden_err)
-    assert warning is not None
-    assert warning.startswith("1 mutant(s) had errors in other tests.")
+    assert hidden_errors(summarize(hidden_err), hidden_err) == {("t::b", None): 1}
 
 
 def test_behavior_precedence_and_dropping_unmatched() -> None:

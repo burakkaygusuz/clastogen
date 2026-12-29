@@ -13,6 +13,7 @@ from clastogen.reporting.format import (
     calls_line,
     coverage_line,
     exposure_line,
+    hidden_error_lines,
     kill_hint,
     operator_line,
     probe_gap_lines,
@@ -22,7 +23,6 @@ from clastogen.reporting.format import (
 )
 from clastogen.reporting.scoring import (
     MERGE_NOTE,
-    execution_warning,
     exposure,
     operator_rates,
     score_interval,
@@ -56,8 +56,8 @@ def render_markdown(
 ) -> str:
     """Renders a compact GitHub-flavored Markdown summary for job summaries and pull request comments."""
     lines = ["## Clastogen mutation testing", "", f"**{score_line(summary)}**"]
-    if (warning := execution_warning(summary.results, executions)) is not None:
-        lines += ["", warning]
+    for line in hidden_error_lines(summary, executions):
+        lines += ["", _code(line)]
     if (calls := calls_line(summary)) is not None:
         lines += ["", calls]
     gaps = map(_code, probe_gap_lines(summary))

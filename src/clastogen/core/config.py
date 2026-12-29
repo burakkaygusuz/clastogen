@@ -7,14 +7,11 @@ from clastogen.core.exceptions import TrialError
 from clastogen.core.models import (
     BUDGET_EXHAUSTED,
     MIN_BASELINE_P0,
-    BaselineRecord,
     CustomMutant,
     ErrorKind,
-    MutantExecution,
     MutationSummary,
-    OracleRecord,
-    ProbeGap,
 )
+from clastogen.core.records import Records
 from clastogen.stats.regression import fisher_min_p_value
 from clastogen.stats.types import check_error_rates, check_int, check_unit
 
@@ -64,18 +61,11 @@ class TrialBudget:
 class ClastogenPluginState:
     """Type-safe state stored in pytest config.stash."""
 
-    executions: list[MutantExecution] = field(default_factory=list)
-    baselines: list[BaselineRecord] = field(default_factory=list)
-    oracle: list[OracleRecord] = field(default_factory=list)
-    probe_gaps: list[ProbeGap] = field(default_factory=list)
+    records: Records = field(default_factory=Records)  # collection seeds records.tests, which splits alpha
     summary: MutationSummary | None = None
-    constraints: set[tuple[str, str]] = field(default_factory=set)
-    unmutated: set[tuple[str, str]] = field(default_factory=set)
-    tests: dict[str, int] = field(default_factory=dict)
     killed_mutants: set[str] = field(default_factory=set)
     suppressed_mutants: set[str] = field(default_factory=set)
     custom_mutants: tuple[CustomMutant, ...] = ()
-    measured_targets: set[str] = field(default_factory=set)
     marked_tests_count: int = 0
     preview: list[RunPlan] = field(default_factory=list)
     budget: TrialBudget = field(default_factory=TrialBudget)

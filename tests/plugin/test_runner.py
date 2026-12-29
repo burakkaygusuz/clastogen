@@ -9,6 +9,7 @@ import pytest
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
 from clastogen.core.exceptions import TrialError, TrialSkipped
 from clastogen.core.models import BUDGET_EXHAUSTED, CANARY_RUNS, BaselineState, ErrorKind, MutantStatus
+from clastogen.core.records import Records
 from clastogen.execution.checks import _canary_passes, measure_baseline, run_oracle
 from clastogen.execution.runner import run_mutation
 from clastogen.reporting.html import _baselines_table
@@ -95,7 +96,7 @@ def test_run_mutation_kills_and_splits_alpha() -> None:
     assert state.killed_mutants == {e.mutant_id for e in run.executions}
 
     original = PROMPT
-    split_state = ClastogenPluginState(tests={TARGET: 12})
+    split_state = ClastogenPluginState(records=Records(tests={TARGET: 12}))
     executions = run_mutation(TEST_ID, lambda: original == PROMPT, _params(), PROMPT, split_state).executions
     assert {e.sample_count for e in executions} == {4}
 
@@ -149,14 +150,14 @@ def test_run_mutation_marks_suppressed_mutants_without_running_them() -> None:
 def test_oracle_puts_each_unsuppressed_mutant_in_one_label_or_gap() -> None:
     params = _params(oracle_samples=10)
     labelled = run_oracle(TEST_ID, _guard, params, 10, PROMPT, ClastogenPluginState())
-    assert labelled.labels
-    assert {r.label for r in labelled.labels} == {"changed"}
-    assert labelled.gaps == []
+    assert labelled.oracle
+    assert {r.label for r in labelled.oracle} == {"changed"}
+    assert labelled.probe_gaps == []
 
-    ids = [r.mutant_id for r in labelled.labels]
+    ids = [r.mutant_id for r in labelled.oracle]
     never_run = _raising(TrialError(ErrorKind.TEST_BODY, "never run"))
     suppressed = run_oracle(TEST_ID, never_run, params, 10, PROMPT, ClastogenPluginState(suppressed_mutants=set(ids)))
-    assert (suppressed.labels, suppressed.gaps) == ([], [])
+    assert (suppressed.oracle, suppressed.probe_gaps) == ([], [])
 
     def broken_on_mutants() -> bool:
         if "never" not in PROMPT:
@@ -172,9 +173,9 @@ def test_oracle_puts_each_unsuppressed_mutant_in_one_label_or_gap() -> None:
         (broken_on_mutants, None, {"test skipped"}),
     ):
         run = run_oracle(TEST_ID, trial, params, 10, PROMPT, ClastogenPluginState(budget=TrialBudget(limit)))
-        found = [r.mutant_id for r in run.labels] + [m for g in run.gaps for m in g.mutant_ids]
+        found = [r.mutant_id for r in run.oracle] + [m for g in run.probe_gaps for m in g.mutant_ids]
         assert sorted(found) == sorted(ids), reasons
-        assert {g.reason for g in run.gaps} == reasons
+        assert {g.reason for g in run.probe_gaps} == reasons
 
 
 def test_budget_charges_an_interrupted_trial_and_blocks_the_next_call() -> None:
@@ -228,7 +229,7 @@ def test_probe_budget_spends_one_complete_baseline_and_one_complete_candidate() 
         prompts.append(PROMPT)
         return original == PROMPT
 
-    (record,) = run_oracle("test", trial, params, 10, original, state).labels
+    (record,) = run_oracle("test", trial, params, 10, original, state).oracle
 
     assert record.label == "changed"
     assert len(prompts) == 20

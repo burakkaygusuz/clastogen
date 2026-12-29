@@ -2,6 +2,7 @@ import dataclasses
 import sys
 import types
 from string import ascii_lowercase
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -104,9 +105,10 @@ def test_override_prompt_validation_and_failure_cleanup(monkeypatch: pytest.Monk
             pass
 
     _register_module(monkeypatch, "xm_bad_mutated", PROMPT="original")
+    not_text: Any = 123
     with (
         pytest.raises(TypeError, match="mutated_text must be a string"),
-        override_prompt("xm_bad_mutated:PROMPT", 123),  # ty: ignore[invalid-argument-type]
+        override_prompt("xm_bad_mutated:PROMPT", not_text),
     ):
         pass
 

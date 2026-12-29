@@ -8,66 +8,36 @@ line-ending = "lf"
 docstring-code-format = true
 
 [lint]
-select = [
-    "E",
-    "F",
-    "W",
-    "I",
-    "B",
-    "ANN",
-    "UP",
-    "SIM",
-    "PT",
-    "S",
-    "BLE",
-    "PIE",
-    "PERF",
-    "RUF",
-    "C901",
-    "A",
-    "C4",
-    "DTZ",
-    "ERA",
-    "FA",
-    "FURB",
-    "G",
-    "LOG",
-    "PGH",
-    "PLC",
-    "PLE",
-    "PLR",
-    "PLW",
-    "PTH",
-    "PYI",
-    "RET",
-    "RSE",
-    "TID",
-    "TRY",
-    "INP001",
-    "ISC004",
-    "TC006",
-    "FLY",
-    "SLF001",
-    "ARG",
-    "ASYNC",
-    "FIX",
-    "N",
-    "SLOT",
-    "T10",
-    "T20",
-    "YTT",
+# Every rule is on, and this file holds every exception: tests/contracts allows no inline noqa.
+preview = true
+explicit-preview-rules = true
+select = ["ALL", "PLW1514"]
+ignore = [
+    "COM812", # the formatter owns commas
+    "CPY",
+    "D",
+    "E501", # the formatter owns line length
+    "EM",
+    "FBT",
+    "N818",
+    "PLR0913",
+    "PLR0917",
+    "PLR2004",
+    "TC001",
+    "TC002",
+    "TC003",
+    "TRY003",
 ]
-ignore = ["E501", "TRY003", "N818", "PLR0913", "PLR0917", "PLR2004"]
+allowed-confusables = ["ı"] # Turkish test prompts
 
 [lint.per-file-ignores]
 "src/clastogen/execution/trial.py" = ["SLF001"]
 # pluggy passes hook arguments by name, so an unused one still documents the hook.
 "src/clastogen/pytest_plugin/plugin.py" = ["ARG001"]
 "src/clastogen/pytest_plugin/validation.py" = ["PLC0415"]
-"tests/*" = ["S101", "ARG", "INP001", "SLF001", "PLC0415"]
+"tests/*" = ["S101", "S311", "S603", "ARG", "INP001", "SLF001", "PLC0415"]
 "scripts/*" = ["S101", "S311", "S603", "T20", "INP001"]
 "examples/*" = ["S101", "S311", "ARG002"]
 "src/clastogen/demo/*" = ["S101"]
 "fuzz/*" = ["S101", "INP001"]
 "benchmarks/*" = ["S101", "T20", "S603", "S607", "INP001"]
-"skills/clastogen/scripts/*" = ["T20", "INP001", "PLC0415"]
