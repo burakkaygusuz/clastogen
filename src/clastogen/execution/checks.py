@@ -1,9 +1,9 @@
 import logging
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 
-from clastogen.core.config import ClastogenParams, ClastogenPluginState, TrialBudget
+from clastogen.core.config import ClastogenParams, ClastogenPluginState
 from clastogen.core.exceptions import TrialError, TrialSkipped
 from clastogen.core.models import (
     BASELINE_RUNS,
@@ -20,6 +20,7 @@ from clastogen.core.models import (
     OracleRecord,
     ProbeGap,
 )
+from clastogen.core.records import Records
 from clastogen.mutation.injection import inject_prompt
 from clastogen.mutation.mutator import PromptMutator
 from clastogen.stats.assertions import drop_upper_bound
@@ -93,39 +94,25 @@ def _canary_passes(trial: Callable[[], bool], target: str) -> bool:
     """True when the test passes every run on an empty prompt; a crash or skip there proves nothing and is not a pass."""
     try:
         with inject_prompt(target, ""):
-            try:
-                return all(trial() for _ in range(CANARY_RUNS))
-            except TrialSkipped:
-                logger.debug("Canary skipped on empty prompt for target '%s'", target)
-                return False
-            except TrialError as exc:
-                if exc.kind is ErrorKind.BUDGET:
-                    logger.warning("Canary aborted for target '%s': %s", target, exc)
-                else:
-                    logger.debug("Canary errored on empty prompt for target '%s': %s", target, exc)
-                return False
+            return all(trial() for _ in range(CANARY_RUNS))
+    except TrialSkipped:
+        logger.debug("Canary skipped on empty prompt for target '%s'", target)
     except TrialError as exc:
-        logger.warning("Canary skipped for target '%s' due to injection error: %s", target, exc)
-        return False
+        level = logging.WARNING if exc.kind is ErrorKind.INJECTION else logging.DEBUG
+        logger.log(level, "Canary gave no result for target '%s': %s", target, exc)
+    return False
 
 
-def _apply_canary(
-    trial: Callable[[], bool],
-    params: ClastogenParams,
-    evaluated: list[MutantExecution],
-    budget: TrialBudget | None = None,
-) -> list[MutantExecution]:
+def _apply_canary(trial: Callable[[], bool], target: str, evaluated: list[MutantExecution]) -> list[MutantExecution]:
     """Turns the survivors of a test that killed nothing into ERROR when it also passes on an empty prompt.
 
-    A kill already proves the test depends on the prompt, so the canary runs only without one.
+    A kill already proves the test depends on the prompt, so the canary runs only without one. The caller reserves
+    budget for CANARY_RUNS with every mutant.
     """
     unproven = (MutantStatus.SURVIVED, MutantStatus.INCONCLUSIVE)
     if any(e.status == MutantStatus.KILLED for e in evaluated) or not any(e.status in unproven for e in evaluated):
         return evaluated
-    if budget is not None and not budget.fits(CANARY_RUNS):
-        logger.warning("Canary skipped for target '%s': %s", params.target, BUDGET_EXHAUSTED)
-        return evaluated
-    if not _canary_passes(trial, params.target):
+    if not _canary_passes(trial, target):
         return evaluated
     return [
         replace(e, status=MutantStatus.ERROR, error=_CANARY_PASSED, error_kind=ErrorKind.CANARY)
@@ -157,14 +144,6 @@ def _label(baseline_passes: int, candidate_passes: int, samples: int, params: Cl
     return "no_change_found"
 
 
-@dataclass(frozen=True, kw_only=True)
-class ProbeRun:
-    """What run_oracle found for one probe: each unsuppressed mutant is in exactly one label or gap."""
-
-    labels: list[OracleRecord] = field(default_factory=list)
-    gaps: list[ProbeGap] = field(default_factory=list)
-
-
 def run_oracle(
     test_id: str,
     trial: Callable[[], bool],
@@ -172,7 +151,7 @@ def run_oracle(
     samples: int,
     prompt_text: str,
     state: ClastogenPluginState,
-) -> ProbeRun:
+) -> Records:
     """Runs a probe on the original prompt and on every unsuppressed mutant; a mutant it cannot measure goes to a gap.
 
     Mutants another test already killed are labelled too, and every probe is judged alone at its own alpha, so adding
@@ -180,16 +159,16 @@ def run_oracle(
     """
     mutants = PromptMutator(params.target, state.custom_mutants).generate_mutants(prompt_text, params.max_mutants)
     mutants = [m for m in mutants if m.id not in state.suppressed_mutants]
-    run = ProbeRun()
+    records = Records(targets=[params.target])
 
-    def miss(missed: Sequence[Mutant], reason: str) -> ProbeRun:
+    def miss(missed: Sequence[Mutant], reason: str) -> Records:
         logger.warning("Probe '%s' did not measure %d mutant(s): %s", test_id, len(missed), reason)
         ids = tuple(m.id for m in missed)
-        run.gaps.append(ProbeGap(test_id=test_id, target=params.target, mutant_ids=ids, reason=reason))
-        return run
+        records.probe_gaps.append(ProbeGap(test_id=test_id, target=params.target, mutant_ids=ids, reason=reason))
+        return records
 
     if not mutants:
-        return run
+        return records
     if not state.budget.fits(2 * samples):
         return miss(mutants, BUDGET_EXHAUSTED)
     trial = state.budget.wrap(trial)
@@ -206,5 +185,5 @@ def run_oracle(
         if isinstance(candidate, str):
             miss([mutant], candidate)
         else:
-            run.labels.append(OracleRecord(mutant.id, _label(baseline, candidate, samples, params)))
-    return run
+            records.oracle.append(OracleRecord(mutant.id, _label(baseline, candidate, samples, params)))
+    return records

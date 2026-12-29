@@ -9,9 +9,11 @@ from hypothesis import strategies as st
 
 from clastogen import Mutant
 from clastogen.mutation.mutator import PromptMutator
+from clastogen.mutation.rules import RULE_PATTERN
 from clastogen.mutation.structure import find_blocks
 
-words = st.text(ascii_lowercase, min_size=3, max_size=12)
+# A rule keyword would make the filler text a rule of its own.
+words = st.text(ascii_lowercase, min_size=3, max_size=12).filter(lambda word: not RULE_PATTERN.search(word))
 
 PROMPT = """You are a support agent.
 

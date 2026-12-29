@@ -15,9 +15,9 @@ from clastogen.core.models import (
     MutantExecution,
     MutantStatus,
 )
+from clastogen.core.records import Records
 from clastogen.execution import runner
 from clastogen.pytest_plugin import plugin, records
-from skills.clastogen.scripts import survivors
 
 
 def test_failed_worker_decode_ignored_props_and_late_reports_cannot_change_score() -> None:
@@ -40,7 +40,7 @@ def test_failed_worker_decode_ignored_props_and_late_reports_cannot_change_score
         collector.pytest_runtest_logreport(report)
     assert state == ClastogenPluginState(budget=state.budget)
     collector.pytest_runtest_logreport(report)
-    assert state.executions == [execution]
+    assert state.records.executions == [execution]
     assert not collector.sealed
     config = Mock(spec=pytest.Config, option=Mock(collectonly=False), stash={plugin.STATE_KEY: state})
     config.getoption.side_effect = {"--clastogen": True, "--clastogen-json": "report.json"}.get
@@ -80,10 +80,9 @@ def test_enforces_rule():
     assert {r["status"] for r in report["executions"]} == {"ERROR", "KILLED"}
     for output in (
         result.stdout.str(),
-        survivors.actions(report),
         *((pytester.path / name).read_text() for name in ("r.html", "r.md")),
     ):
-        assert "had errors in other tests" in output
+        assert "test_ignores_changes gave no verdict on 1 mutant(s): canary: test passes with an empty prompt" in output
 
 
 def test_trial_error_cause_stays_out_of_logs(caplog: pytest.LogCaptureFixture) -> None:
@@ -162,6 +161,7 @@ def test_sessionfinish_reports_all_failure_causes_and_preserves_exit_codes() -> 
             mutated_snippet="b",
             status=MutantStatus.ERROR,
             error="boom",
+            error_kind=ErrorKind.TEST_BODY,
             rules=(),
         ),
         MutantExecution(
@@ -176,7 +176,7 @@ def test_sessionfinish_reports_all_failure_causes_and_preserves_exit_codes() -> 
             rules=(),
         ),
     ]
-    state = ClastogenPluginState(executions=executions)
+    state = ClastogenPluginState(records=Records(executions=executions))
     config = Mock(spec=pytest.Config, option=Mock(collectonly=False), stash={plugin.STATE_KEY: state})
     config.getoption.side_effect = {"--clastogen": True, "--clastogen-fail-under": 80.0}.get
     session = Mock(spec=pytest.Session, config=config, exitstatus=pytest.ExitCode.OK, shouldfail=False)
@@ -205,15 +205,16 @@ def test_sessionfinish_reports_all_failure_causes_and_preserves_exit_codes() -> 
                         p0=0.0,
                         state=BaselineState.ERRORED,
                         error="failure",
+                        error_kind=ErrorKind.TEST_BODY,
                     ),
                 )
                 if baseline
-                else [runner._execution("t", m, MutantStatus.ERROR) for m in mutants]
+                else [runner._execution("t", m, MutantStatus.ERROR, error_kind=ErrorKind.TEST_BODY) for m in mutants]
             )
             cfg = Mock(
                 spec=pytest.Config,
                 option=Mock(collectonly=False),
-                stash={plugin.STATE_KEY: ClastogenPluginState(executions=records_list)},
+                stash={plugin.STATE_KEY: ClastogenPluginState(records=Records(executions=records_list))},
             )
             cfg.getoption.side_effect = {"--clastogen": True}.get
             sess = Mock(spec=pytest.Session, config=cfg, exitstatus=code, shouldfail=False)

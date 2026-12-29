@@ -87,7 +87,7 @@ def _run_with_suppressions(pytester: pytest.Pytester, ids: list[str]) -> str:
     pytester.makepyfile(test_guard=_APP)
     entries = "".join(f'[[suppressions]]\nmutant_id = "{i}"\nreason = "equivalent"\n' for i in ids)
     _write_suppressions(pytester.path, entries)
-    out: object = pytester.runpytest("--clastogen").stdout.str()
+    out: object = pytester.runpytest("--clastogen", "-v").stdout.str()
     assert isinstance(out, str)
     return out
 

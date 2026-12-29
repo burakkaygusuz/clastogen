@@ -87,7 +87,7 @@ def test_tiny_delta():
 """,
     )
     json_out = pytester.path / "out.json"
-    result = pytester.runpytest("--clastogen", f"--clastogen-json={json_out}", "test_calls.py")
+    result = pytester.runpytest("--clastogen", "-v", f"--clastogen-json={json_out}", "test_calls.py")
     data = json.loads(json_out.read_text(encoding="utf-8"))
     sampled = [e for e in data["executions"] if e["sample_count"] is not None]
     check.equal(data["calls"], sum(e["sample_count"] for e in sampled))
@@ -99,7 +99,7 @@ def test_tiny_delta():
     )
 
     tiny_out = pytester.path / "tiny.json"
-    tiny_res = pytester.runpytest("--clastogen", f"--clastogen-json={tiny_out}", "test_tiny.py")
+    tiny_res = pytester.runpytest("--clastogen", "-v", f"--clastogen-json={tiny_out}", "test_tiny.py")
     tiny_data = json.loads(tiny_out.read_text(encoding="utf-8"))
     check.equal(tiny_data["counts"]["INCONCLUSIVE"], 2)
     check.equal((tiny_data["calls"], tiny_data["fixed_calls"]), (60, 4000))
@@ -125,7 +125,7 @@ def test_greeting():
 """,
     )
     json_out = pytester.path / "cov.json"
-    result = pytester.runpytest("--clastogen", f"--clastogen-json={json_out}", "test_cov.py")
+    result = pytester.runpytest("--clastogen", "-v", f"--clastogen-json={json_out}", "test_cov.py")
     cov = json.loads(json_out.read_text(encoding="utf-8"))["constraint_coverage"]
     check.equal((cov["total"], cov["killed"]), (2, 1))
     untested = [r for r in cov["rules"] if r["status"] == "untested"]

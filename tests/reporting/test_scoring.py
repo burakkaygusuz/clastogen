@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary
+from clastogen.core.models import ErrorKind, MutantExecution, MutantStatus, MutationSummary
 from clastogen.reporting.format import calls_line, score_line
 from clastogen.reporting.scoring import below_threshold, score_interval, summarize
 
@@ -23,6 +23,7 @@ def _exec(mutant_id: str, status: MutantStatus, test_id: str = "t::a") -> Mutant
         original_snippet="rule",
         mutated_snippet="RULE",
         status=status,
+        error_kind=ErrorKind.TEST_BODY if status == MutantStatus.ERROR else None,
         sample_count=3,
         llr=0.5,
         rules=("rule",),
@@ -134,12 +135,12 @@ def test_calls_accounting_and_calls_line() -> None:
 
 
 executions = st.builds(
-    MutantExecution,
+    lambda mutant_id, status, test_id, **values: replace(_exec(mutant_id, status, test_id), **values),
+    mutant_id=st.sampled_from(["m1", "m2", "m3", "m4"]),
+    status=st.sampled_from(list(MutantStatus)),
     test_id=st.sampled_from(["t::a", "t::b", "t::c"]),
     target=st.sampled_from(["app:P", "app:Q"]),
-    mutant_id=st.sampled_from(["m1", "m2", "m3", "m4"]),
     description=st.sampled_from(["x", "y"]),
-    status=st.sampled_from(list(MutantStatus)),
     sample_count=st.integers(min_value=0, max_value=20),
     llr=st.floats(min_value=-10, max_value=10, allow_nan=False),
 )

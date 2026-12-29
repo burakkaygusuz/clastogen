@@ -3,11 +3,23 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from decimal import Decimal, localcontext
+from typing import Literal
 
-from clastogen.core.models import Mutant
+from clastogen.core.models import DELETED, Mutant
 from clastogen.mutation.rules import Rule, _bullet_start, _clip, _first_number
 from clastogen.mutation.structure import Block
 
+OperatorName = Literal[
+    "change_threshold",
+    "drop_exception",
+    "flip_comparator",
+    "scope_swap",
+    "delete_constraint",
+    "invert_negation",
+    "weaken_modal",
+    "delete_section",
+    "delete_example",
+]
 Operator = Callable[[str, Rule], Mutant | None]
 ReplacementTable = tuple[tuple[re.Pattern[str], str], ...]
 
@@ -70,13 +82,15 @@ SCOPE_REPLACEMENTS: ReplacementTable = _word_table(
 EXCEPTION_PATTERN = re.compile(r"(?<=\S),?\s+(?:unless|except)\b[^.;\n,]*", re.IGNORECASE)
 
 
-def _deletion(target_symbol: str, kind: str, original: str, mutated: str, label: str) -> Mutant:
+def _deletion(target_symbol: str, operator: OperatorName, original: str, mutated: str, label: str) -> Mutant:
     cleaned = re.sub(r"\n{3,}", "\n\n", mutated).strip()
-    description = f"Deleted {kind}: '{_clip(label, 60)}'"
-    return Mutant.create(target_symbol, f"delete_{kind}", original, "[DELETED]", cleaned, description)
+    description = f"Deleted {operator.removeprefix('delete_')}: '{_clip(label, 60)}'"
+    return Mutant.create(target_symbol, operator, original, DELETED, cleaned, description)
 
 
-def _edit(target_symbol: str, prompt: str, rule: Rule, changed: str, operator: str, description: str) -> Mutant:
+def _edit(
+    target_symbol: str, prompt: str, rule: Rule, changed: str, operator: OperatorName, description: str
+) -> Mutant:
     mutated = prompt[: rule.start] + changed + prompt[rule.end :]
     return Mutant.create(target_symbol, operator, rule.text, changed, mutated, description)
 
@@ -97,7 +111,7 @@ def _delete_mutant(target_symbol: str, prompt: str, rule: Rule) -> Mutant:
         joiner = " " if rest else ""
     mutated = (head + joiner + rest).strip()
     mutated = re.sub(r"\n\s*\.\s*\n", "\n", mutated)
-    return _deletion(target_symbol, "constraint", rule.text, mutated, rule.text)
+    return _deletion(target_symbol, "delete_constraint", rule.text, mutated, rule.text)
 
 
 def _replace_mutant(
@@ -105,7 +119,7 @@ def _replace_mutant(
     prompt: str,
     rule: Rule,
     replacements: ReplacementTable,
-    operator_name: str,
+    operator_name: OperatorName,
     verb: str,
 ) -> Mutant | None:
     """Applies the first matching replacement in rule; None when none applies."""
@@ -143,4 +157,5 @@ def _block_mutant(target_symbol: str, prompt: str, block: Block, copies: list[Bl
     # Back to front, so the earlier spans stay valid.
     for b in reversed(copies):
         mutated = mutated[: b.start] + mutated[b.end :]
-    return _deletion(target_symbol, block.kind, original, mutated, block.label)
+    operator = "delete_example" if block.kind == "example" else "delete_section"
+    return _deletion(target_symbol, operator, original, mutated, block.label)

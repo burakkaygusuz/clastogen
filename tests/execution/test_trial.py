@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import json
-from typing import cast
+from typing import Any
 
 import pytest
-from _pytest.fixtures import FixtureDef
 
 from clastogen.execution.trial import _reset_function_fixtures
 
@@ -36,11 +35,12 @@ def test_partial_reset_preserves_new_fixture_def_and_finalizes_it_on_retry(pytes
     second_v2 = _FakeFixtureDef("second", 2)
 
     req = item._request
-    req._fixture_defs.clear()
-    req._fixture_defs.update(
+    fixture_defs: dict[str, Any] = req._fixture_defs
+    fixture_defs.clear()
+    fixture_defs.update(
         {
-            "first": cast("FixtureDef[object]", first_v1),
-            "second": cast("FixtureDef[object]", second_v1),
+            "first": first_v1,
+            "second": second_v1,
         }
     )
     item.funcargs = {"first": "first-1", "second": "second-1"}
@@ -51,13 +51,13 @@ def test_partial_reset_preserves_new_fixture_def_and_finalizes_it_on_retry(pytes
         calls[argname] += 1
         if argname == "first":
             if calls["first"] == 1:
-                req._fixture_defs["first"] = cast("FixtureDef[object]", first_v2)
+                fixture_defs["first"] = first_v2
                 return "first-2"
-            req._fixture_defs["first"] = cast("FixtureDef[object]", first_v3)
+            fixture_defs["first"] = first_v3
             return "first-3"
         if calls["second"] == 1:
             raise RuntimeError("second setup failed")
-        req._fixture_defs["second"] = cast("FixtureDef[object]", second_v2)
+        fixture_defs["second"] = second_v2
         return "second-2"
 
     req.getfixturevalue = fake_getfixturevalue

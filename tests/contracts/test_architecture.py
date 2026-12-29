@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import re
+import sys
+import tomllib
+from dataclasses import is_dataclass
 from pathlib import Path
+
+from clastogen.core.config import ClastogenPluginState
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src" / "clastogen"
 PYTEST_PRIVATE_ALLOWED = Path("src/clastogen/execution/trial.py")
-TY_IGNORE_ALLOWED = Path("src/clastogen/execution/trial.py")
 
 ALLOWED_PACKAGE_DEPS: dict[str, frozenset[str]] = {
     "<root>": frozenset({"core", "mutation", "stats"}),
@@ -23,16 +28,13 @@ ALLOWED_PACKAGE_DEPS: dict[str, frozenset[str]] = {
 }
 PYTEST_FREE_PACKAGES = frozenset({"stats", "mutation"})
 PYTEST_FREE_FILES = frozenset({Path("src/clastogen/demo/mock_agent.py")})
-LINE_LIMIT_DIRS = ("src", "benchmarks", "tests", "scripts")
+CODE_DIRS = ("src", "benchmarks", "examples", "fuzz", "scripts", "tests")
 MAX_FILE_LINES = 250
+DOC_DIRS = (".github", "benchmarks", "docs", "examples", "skills")
 
 _MARKDOWN_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 _BACKTICK_CODE_RE = re.compile(r"`([^`\n]+)`")
 _REPO_PATH_RE = re.compile(r"(?<![\w./-])(?:src|tests|docs|examples|scripts|benchmarks|skills|fuzz|\.github)/[\w./-]+")
-_TY_IGNORE_RE = re.compile(r"#\s*ty:\s*ignore\b")
-_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
-_PRAGMA_NO_COVER_RE = re.compile(r"#\s*pragma:\s*no\s+cover\b")
-_BARE_NOQA_RE = re.compile(r"#\s*noqa\b(?!:\s*[A-Z]+\d+)")
 
 
 def _module_name_for(path: Path) -> str:
@@ -115,14 +117,8 @@ def _find_cycles(graph: dict[str, set[str]]) -> list[list[str]]:
 
 
 def _doc_files() -> list[Path]:
-    return [
-        REPO_ROOT / "AGENTS.md",
-        REPO_ROOT / "CONTEXT.md",
-        REPO_ROOT / "CONTRIBUTING.md",
-        REPO_ROOT / "README.md",
-        *sorted((REPO_ROOT / "docs").glob("*.md")),
-        *sorted((REPO_ROOT / "skills" / "clastogen").rglob("*.md")),
-    ]
+    nested = (path for name in DOC_DIRS for path in (REPO_ROOT / name).rglob("*.md"))
+    return sorted([*REPO_ROOT.glob("*.md"), *nested])
 
 
 def test_package_import_dag() -> None:
@@ -167,34 +163,45 @@ def test_pytest_import_boundaries() -> None:
     )
 
 
+def test_module_level_imports_are_declared_dependencies() -> None:
+    """The development environment has more packages than a user has. Ruff allows no other import (PLC0415)."""
+    project = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    declared = {re.split(r"[^\w-]", requirement)[0] for requirement in project["dependencies"]}
+    for path in SRC_ROOT.rglob("*.py"):
+        imported = set(re.findall(r"^(?:from|import) (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE))
+        undeclared = imported - {*sys.stdlib_module_names, *declared, "_pytest", "clastogen"}
+        assert not undeclared, f"{path.relative_to(REPO_ROOT)}: pyproject.toml does not declare {undeclared}"
+
+
+def test_dataclasses_are_frozen() -> None:
+    for name in sorted(_known_modules()):
+        for attr, value in vars(importlib.import_module(name)).items():
+            if isinstance(value, type) and is_dataclass(value) and value is not ClastogenPluginState:
+                assert value.__dataclass_params__.frozen, f"{name}.{attr} must be frozen"
+
+
+def test_no_inline_opt_outs() -> None:
+    """An exception belongs in ruff.toml or ty.toml, where promises.json shows it."""
+    opt_out = re.compile(r"# *(?:ruff: *)?noqa|# *(?:ty|type): *ignore|# *pragma:|\bimport\b.*\bcast\b|\.cast\(")
+    found = [
+        f"{path.relative_to(REPO_ROOT)}:{number}: {line.strip()}"
+        for directory in CODE_DIRS
+        for path in sorted((REPO_ROOT / directory).rglob("*.py"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+        if opt_out.search(line)
+    ]
+    assert not found, "Fix the cause instead of switching the check off:\n" + "\n".join(found)
+
+
 def test_python_file_line_limit() -> None:
     oversized: list[str] = []
-    for directory in LINE_LIMIT_DIRS:
+    for directory in CODE_DIRS:
         base = REPO_ROOT / directory
         for path in sorted(base.rglob("*.py")):
             lines = len(path.read_text(encoding="utf-8").splitlines())
             if lines > MAX_FILE_LINES:
                 oversized.append(f"{path.relative_to(REPO_ROOT)}: {lines} lines")
     assert not oversized, f"Files exceeding {MAX_FILE_LINES} lines:\n" + "\n".join(oversized)
-
-
-def test_source_suppression_ceiling() -> None:
-    violations: list[str] = []
-    ty_ignore_hits: list[Path] = []
-    for path in sorted(SRC_ROOT.rglob("*.py")):
-        rel = path.relative_to(REPO_ROOT)
-        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            if _TY_IGNORE_RE.search(line):
-                ty_ignore_hits.append(rel)
-            if _TYPE_IGNORE_RE.search(line):
-                violations.append(f"{rel}:{lineno}: forbidden # type: ignore")
-            if _PRAGMA_NO_COVER_RE.search(line):
-                violations.append(f"{rel}:{lineno}: forbidden # pragma: no cover")
-            if _BARE_NOQA_RE.search(line):
-                violations.append(f"{rel}:{lineno}: forbidden bare # noqa")
-    if len(ty_ignore_hits) > 1 or any(hit != TY_IGNORE_ALLOWED for hit in ty_ignore_hits):
-        violations.append(f"# ty: ignore allowed only once in {TY_IGNORE_ALLOWED}, got {ty_ignore_hits}")
-    assert not violations, "Suppression ceiling violated:\n" + "\n".join(violations)
 
 
 def test_doc_internal_paths_exist() -> None:

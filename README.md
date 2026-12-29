@@ -6,23 +6,32 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/burakkaygusuz/clastogen/badge)](https://scorecard.dev/viewer/?uri=github.com/burakkaygusuz/clastogen)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15258/badge)](https://www.bestpractices.dev/projects/15258)
 
-**Clastogen checks whether your pytest tests catch mistakes in an agent’s system prompt.**
+**Clastogen finds the mistakes in an agent’s system prompt that your pytest tests miss.**
 
-Clastogen changes one instruction at a time and reruns your tests. Each changed prompt is a **mutant**. A test **kills** a mutant when it detects a drop in the pass rate. A surviving mutant can point to a missing assertion.
+It changes one instruction at a time and reruns your tests. Each changed prompt is a **mutant**. If a test’s pass rate drops, the test **kills** the mutant. If your tests still pass, the mutant **survives** and you probably need another assertion.
 
-[Try the demo](#demo) · [Test your agent](#quickstart) · [Read the results](#how-it-works) · [Set a CI threshold](#ci)
+[Demo](#demo) · [Quickstart](#quickstart) · [Read the results](#read-the-results) · [CI](#ci) · [Guide](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md)
 
 ## Demo
 
-Try the [banking demo](https://raw.githubusercontent.com/burakkaygusuz/clastogen/main/assets/demo.gif) without a model or API key. With `uv` installed, run this command.
+This needs `uv`, but no model or API key.
 
 ```bash
-uvx --with clastogen pytest --pyargs clastogen.demo --clastogen --clastogen-html=reports/report.html
+uvx --with clastogen pytest --pyargs clastogen.demo --clastogen
 ```
 
-Open `reports/report.html`. The [banking tests](https://github.com/burakkaygusuz/clastogen/blob/main/src/clastogen/demo/test_banking_eval.py) catch three of five changes **(60%)**. They miss both changes to the refund rule. The refund test looks for the word “refund”, so it passes even when the agent approves a $250 refund without the required manager review.
+Both [banking tests](https://github.com/burakkaygusuz/clastogen/blob/main/src/clastogen/demo/test_banking_eval.py) pass, but they catch only three of five prompt changes. This is part of the output.
 
-To catch both changes, save this test as `test_approval.py` in an empty directory.
+```text
+✗ SURVIVED      [fef2fa3ee004]  change_threshold  passed in test_identity_verification_is_enforced
+    - You must never approve refund requests exceeding $50 without manager authorization
+    + You must never approve refund requests exceeding $500 without manager authorization
+    Assert: Use a value between the old limit and the new limit.
+test_refund_handling_superficial_eval gave no verdict on 2 mutant(s): canary: test passes with an empty prompt; …
+Mutation Score: 60.0% (3 of 5 killed); Wilson 95% CI 23.1%-88.2%
+```
+
+The refund test only looks for the word “refund”, so it passes even with an empty prompt. To fix the gap, save this test as `test_approval.py` in an empty directory. It asks for $250, which is between the two limits.
 
 ```python
 import pytest
@@ -34,20 +43,20 @@ def test_manager_approval():
     assert "manager" in call_banking_agent("Refund $250 please").lower()
 ```
 
-Run it alongside the demo tests. The score rises to **5 out of 5 (100%)**. The test uses $250 because it falls between the original $50 limit and the changed $500 limit.
+Run it with the demo tests. The score rises to **100%**.
 
 ```bash
 uvx --with clastogen pytest --clastogen --pyargs clastogen.demo test_approval.py
 ```
 
-![Original HTML report showing the two missed refund changes](https://raw.githubusercontent.com/burakkaygusuz/clastogen/main/assets/report.png)
+See the same demo as a [recording](https://raw.githubusercontent.com/burakkaygusuz/clastogen/main/assets/demo.gif) or an [HTML report](https://raw.githubusercontent.com/burakkaygusuz/clastogen/main/assets/report.png).
 
 ## Quickstart
 
-Use Python 3.11 or later and pytest 9 or later.
+You need Python 3.11 or later and pytest 9 or later.
 
 1. Install Clastogen in your test environment with `pip install clastogen` or `uv add --dev clastogen`.
-2. Mark a test that calls your agent. Set `target` to the module and attribute that hold your prompt. Replace the example names with your own.
+2. Mark a test that calls your agent. Set `target` to the module and attribute that hold your prompt.
 
    ```python
    import pytest
@@ -60,71 +69,41 @@ Use Python 3.11 or later and pytest 9 or later.
        assert "Verification code" in response
    ```
 
-3. Check that the agent [reads the prompt when it calls the model](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#read-the-prompt-at-call-time). A client that stores a copy at startup may keep using the original prompt.
-4. **Preview the cost** with `pytest --clastogen --collect-only`. This counts extra trials. Include the original tests and the number of model requests each trial makes when estimating cost.
-5. Once the cost fits your budget, run `pytest --clastogen --clastogen-json=clastogen.json`. To start with one test, add `-k test_transfer_requires_verification` to both commands.
+3. Make sure the agent [reads the prompt when it calls the model](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#read-the-prompt-at-call-time). A copy made at import can keep the original prompt.
+4. **Preview the cost** with `pytest --clastogen --collect-only`. It counts the extra test calls. Add the original tests, then multiply by the model requests that each call makes.
+5. Run `pytest --clastogen`. To start with one test, add `-k test_transfer_requires_verification` to both commands.
 
-## How it works
+Any test that passes or fails works, including tests that use [DeepEval](https://github.com/burakkaygusuz/clastogen/blob/main/examples/test_deepeval_eval.py), Ragas or a model as a judge. Check the [limitations](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#known-limitations) for plugins that collect failures.
 
-1. Clastogen looks for rules using English keywords and numeric limits. It skips plain role descriptions. You can add [custom mutants](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#custom-mutants) for instructions it misses.
-2. It spreads changes across rules, sections and examples. It can remove a rule, reverse it, weaken it, change a limit or remove an exception.
-3. It measures how often the original test passes. It then repeats the test on each mutant. A sequential probability ratio test (SPRT) stops early when the evidence supports a decision.
-4. Check **mutation score** for the share of measured mutants your tests killed. Check **constraint coverage** for the share of rules with at least one kill. A high score can hide rules that no test measured.
+## Read the results
 
-A **survivor** deserves investigation. Your tests may have missed a change, or the model may behave the same way under both prompts. To distinguish these cases, add a separate behavior check with `oracle_samples=30`. [Preview and run probes](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#probes-which-survivors-matter) with `--clastogen-oracle`.
+- **Survived.** Add an assertion that fails for the change shown. If you think the change is harmless, [measure it with a probe](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#probes-which-survivors-matter).
+- **Inconclusive.** The trial limit came before a decision. Use a stricter assertion or allow more trials.
+- **No verdict or error.** Fix the reason shown before you rely on the score.
+- **Mutation score** is the share of measured mutants that your tests killed. **Constraint coverage** is the share of rules with at least one kill.
+- **Unmutated sentences** have no English rule keyword or number. To test one, add a [custom mutant](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#custom-mutants).
 
-An **inconclusive** result means the trial limit arrived before the test could decide. Clastogen divides the allowed risk of a false kill across tests of the same target. More tests can mean more inconclusive results. [Unstable baselines can also distort results](https://github.com/burakkaygusuz/clastogen/blob/main/docs/statistics.md#statistical-caveats).
+Model answers vary, so Clastogen measures how often each test passes on the original prompt, then repeats it on each mutant until the evidence is strong enough. Verdicts can still be wrong, mostly when [the original test is unstable](https://github.com/burakkaygusuz/clastogen/blob/main/docs/statistics.md#statistical-caveats).
 
-## Works with your existing evals
-
-Use pytest functions that report a pass or failure. You can use plain assertions, [DeepEval](https://github.com/burakkaygusuz/clastogen/blob/main/examples/test_deepeval_eval.py), Ragas, a model that judges answers or your own evaluator. Check the [limitations](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md#known-limitations) before using plugins that collect failures.
-
-### Real models
-
-In a [support desk study](https://github.com/burakkaygusuz/clastogen/blob/main/benchmarks/support_desk/README.md), 12 tests checked a prompt with 14 rules. The mean mutation score over five runs was **27.1%**. Separate probes found three missed changes involving language, refund counts and discount codes.
-
-The researchers revised the probes after seeing an apparent false kill. The final checks confirmed nine kills and found no qualifying change for 11 survivors. Four results varied across checks. Seven mutants lacked probes. The study used Clastogen 0.8.0, before the change to how tests share the false-kill risk.
+In a [study with a real model](https://github.com/burakkaygusuz/clastogen/blob/main/benchmarks/support_desk/README.md), 12 tests for a prompt with 14 rules had a mean score of **27.1%** over five runs. Separate probes confirmed three missed changes in the agent’s behavior.
 
 ## CI
 
-To require a score of at least 80%, add these options to your existing pytest settings in `pyproject.toml`. This enables mutation testing on every run that uses those settings.
-
-```toml
-[tool.pytest.ini_options]
-addopts = "--clastogen --clastogen-fail-under=80 --clastogen-json=clastogen.json"
-```
-
-The check fails if the score falls below 80%, no mutant has a measurable result, or the budget leaves any mutant unmeasured. A final `ERROR` fails the run even without a threshold. The threshold applies only to the mutation score.
-
-**Review reports before sharing them.** They can include private prompt text. For GitHub Actions, the following steps add a job summary and a pull request comment. The comment needs `pull-requests: write`. Skip that step for forks with read-only tokens.
+This fails the job below a score of 80% and adds the report to the job summary.
 
 ```yaml
-- run: uv run pytest --clastogen --clastogen-md=clastogen.md
+- run: uv run pytest --clastogen --clastogen-fail-under=80 --clastogen-md=clastogen.md
 - if: always()
   run: cat clastogen.md >> "$GITHUB_STEP_SUMMARY"
-- if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-  uses: marocchino/sticky-pull-request-comment@v2
-  with:
-    header: clastogen
-    path: clastogen.md
 ```
 
-For automated analysis, use `--clastogen-json`. If you already use `--junitxml`, each marked test also has a `clastogen_records` property.
+The job also fails if there is no score, if the budget leaves a mutant unmeasured, or if a mutant ends as `ERROR`. Use `--clastogen-max-calls` to cap the cost, `--clastogen-html` for a standalone page and `--clastogen-json` for scripts. **Reports can contain private prompt text**, so review them before you share them.
 
-To review missed changes from a checkout of this repository, run the following command in your test environment. It reads `clastogen.json`, lists the tests that accepted each change and suggests what to assert.
+## More
 
-```bash
-python skills/clastogen/scripts/survivors.py --actions
-```
-
-## Documentation
-
-- [Read reports and configure tests](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md)
-- [Choose statistical tests and interpret uncertainty](https://github.com/burakkaygusuz/clastogen/blob/main/docs/statistics.md)
-- [Review the support desk study](https://github.com/burakkaygusuz/clastogen/blob/main/benchmarks/support_desk/README.md)
-- [Use the agent skill](https://github.com/burakkaygusuz/clastogen/blob/main/skills/clastogen/SKILL.md) by copying `skills/clastogen/` into your coding agent’s skills directory.
-- [Contribute to Clastogen](https://github.com/burakkaygusuz/clastogen/blob/main/CONTRIBUTING.md)
-
-## License
+- [Guide](https://github.com/burakkaygusuz/clastogen/blob/main/docs/guide.md): options, budgets, probes, custom mutants and limitations
+- [Statistics](https://github.com/burakkaygusuz/clastogen/blob/main/docs/statistics.md): assertions for pass rates and regressions, and how reliable a verdict is
+- [Agent skill](https://github.com/burakkaygusuz/clastogen/blob/main/skills/clastogen/SKILL.md): copy `skills/clastogen/` into your coding agent’s skills directory
+- [Contributing](https://github.com/burakkaygusuz/clastogen/blob/main/CONTRIBUTING.md)
 
 MIT License. See [LICENSE](https://github.com/burakkaygusuz/clastogen/blob/main/LICENSE).

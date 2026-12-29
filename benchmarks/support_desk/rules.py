@@ -81,6 +81,7 @@ def rule_rows(runs: list[RecordedRun]) -> list[RuleRow]:
                 rules=() if e["operator_name"].startswith(RULE_FREE_OPERATORS) else (e["original_snippet"],),
             )
             for e in run["executions"]
+            if e["status"] != MutantStatus.ERROR  # an error measures no rule, and old recordings lack its kind
         ]
         rules = {
             (r["target"], r["original_snippet"])

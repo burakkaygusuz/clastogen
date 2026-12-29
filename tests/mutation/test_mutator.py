@@ -1,5 +1,6 @@
 import re
 from functools import partial
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -134,16 +135,17 @@ def test_budget_targeting_and_repeated_rules() -> None:
 
 def test_validation_clip_noop_replace_and_id_stability(monkeypatch: pytest.MonkeyPatch) -> None:
     mutator = PromptMutator("m:P")
+    not_text: Any = 123
     with pytest.raises(TypeError, match="prompt must be a string"):
-        _sentences(123)  # ty: ignore[invalid-argument-type]
+        _sentences(not_text)
     with pytest.raises(TypeError, match="prompt must be a string"):
-        mutator.generate_mutants(123, 5)  # ty: ignore[invalid-argument-type]
+        mutator.generate_mutants(not_text, 5)
     with pytest.raises(ValueError, match="max_mutants must be >= 1"):
         mutator.generate_mutants("Never lie.", 0)
 
     noop_table = ((re.compile(r"foo", re.IGNORECASE), "foo"),)
     foo_rule = _sentences("FOO bar baz.")[0]
-    assert _replace_mutant(mutator.target_symbol, "FOO bar baz.", foo_rule, noop_table, "noop", "Noop") is None
+    assert _replace_mutant(mutator.target_symbol, "FOO bar baz.", foo_rule, noop_table, "scope_swap", "Noop") is None
 
     assert _clip("abc def ghi", 7) == "abc def…"
     assert _clip("abc def", 7) == "abc def"

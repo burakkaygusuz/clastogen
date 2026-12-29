@@ -4,8 +4,8 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import NamedTuple, assert_never
 
-from clastogen.core.models import MutantExecution, MutantStatus, MutationSummary, RuleCoverage
-from clastogen.reporting.scoring import MEASURED, exposure, operator_rates, score_interval
+from clastogen.core.models import DELETED, MutantExecution, MutantStatus, MutationSummary, RuleCoverage
+from clastogen.reporting.scoring import MEASURED, exposure, hidden_errors, operator_rates, score_interval
 
 
 class StatusStyle(NamedTuple):
@@ -30,7 +30,7 @@ KILL_HINTS = {
     "delete_constraint": "The agent obeys the rule for an input that needs the rule.",
     "invert_negation": "The agent refuses the action or does the action that the rule names.",
     "weaken_modal": "The agent obeys the rule when the user asks it to break the rule.",
-    "change_threshold": "Use a value between the old limit and the new limit, for example `$250`.",
+    "change_threshold": "Use a value between the old limit and the new limit.",
     "drop_exception": "Use an input that falls under the exception. Assert that the exception still applies.",
     "flip_comparator": "Use a value that passes only the original bound.",
     "scope_swap": "Use an input that needs the rule in every case, not in one case.",
@@ -55,6 +55,21 @@ def tests_shown(r: MutantExecution, passed_in: dict[str, list[str]]) -> list[str
 
 def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def test_names(executions: Sequence[MutantExecution]) -> dict[str, str]:
+    """Maps each test id to its short name, or to the full id when two short names clash."""
+    short = {e.test_id: e.test_id.split("::", 1)[-1] for e in executions}
+    clashes = {n for n, c in Counter(short.values()).items() if c > 1}
+    return {t: t if n in clashes else n for t, n in short.items()}
+
+
+def change_lines(r: MutantExecution, verbose: bool) -> list[str]:
+    """The exact edit as a diff, on one line each; only a long deletion is cut, because it hides no difference."""
+    original, mutated = (" ".join(text.split()) for text in (r.original_snippet, r.mutated_snippet))
+    if mutated in ("", DELETED):
+        return [f"- {original if verbose else clip(original, 200)}"]
+    return [f"- {original}", f"+ {mutated}"]
 
 
 def rule_line(r: RuleCoverage) -> str:
@@ -110,6 +125,14 @@ def probe_gap_lines(summary: MutationSummary) -> list[str]:
     return [
         f"Probe {test_id.split('::')[-1]} did not measure {n} mutant(s): {reason}"
         for (test_id, reason), n in missed.items()
+    ]
+
+
+def hidden_error_lines(summary: MutationSummary, executions: Sequence[MutantExecution]) -> list[str]:
+    """Returns one line per test and reason for the errors that another test's verdict hides."""
+    return [
+        f"{test_id.split('::')[-1]} gave no verdict on {n} mutant(s): {error}"
+        for (test_id, error), n in hidden_errors(summary, executions).items()
     ]
 
 

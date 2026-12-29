@@ -1,6 +1,6 @@
 from collections import Counter
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
 import pytest
 
@@ -72,10 +72,11 @@ def _validate_options(config: pytest.Config, enabled: bool) -> int | None:
             config.issue_config_time_warning(
                 pytest.PytestConfigWarning(f"{', '.join(inert)} has no effect without --clastogen"), stacklevel=3
             )
-    limit = cast("int | None", config.getoption("--clastogen-max-calls", None))
+    max_calls = config.getoption("--clastogen-max-calls", None)
+    limit = max_calls if isinstance(max_calls, int) else None
     if limit is not None and limit < 1:
         raise pytest.UsageError(f"--clastogen-max-calls must be at least 1, got {limit}")
-    fail_under = cast("float | None", config.getoption("--clastogen-fail-under", None))
+    fail_under = config.getoption("--clastogen-fail-under", None)
     if fail_under is not None and not 0 <= fail_under <= 100:
         raise pytest.UsageError(f"--clastogen-fail-under must be between 0 and 100, got {fail_under}")
     workers = _workers(config) if limit is not None else 0
@@ -145,7 +146,7 @@ def _check_marker(item: pytest.Item, params: ClastogenParams, state: ClastogenPl
         )
     if params.oracle_samples is not None:
         return
-    tests = state.tests.get(params.target, 1)
+    tests = state.records.tests.get(params.target, 1)
     try:
         possible = kill_possible(params, tests)
     except ValueError as exc:

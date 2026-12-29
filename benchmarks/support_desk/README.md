@@ -26,7 +26,7 @@ The table covers 23 of the 34 mutants. For four more, the probes disagreed acros
 5. We label a change when the pass rate falls by at least 30 percentage points and the drop passes a one-sided Fisher exact test. For a mutant that affects several groups, we divide the significance level by the number of groups. One qualifying group is enough.
 6. We repeat the labeling three times. If the labels disagree, we call the mutant **borderline**. A mutant without a probe is **unlabelled**.
 
-The [offline checks](../../tests/test_recorded_study.py) compare the published IDs, labels and verdict totals with the saved oracle. They make no model calls.
+The [offline checks](../../tests/benchmarks/test_recorded_study.py) compare the published IDs, labels and verdict totals with the saved oracle. They make no model calls.
 
 ## How the protocol changed during the work
 
@@ -46,7 +46,7 @@ The unverified-customer test failed in seven of nine pilot runs. The message alr
 
 ### Check the recorded results offline
 
-Run `pytest tests/test_recorded_study.py` from the repository root.
+Run `pytest tests/benchmarks/test_recorded_study.py` from the repository root.
 
 The study ran on 2026-10-17 using Clastogen 0.8.0 at commit `9e20fb196`. It used `openrouter/deepseek/deepseek-v4.1-flash` through pi 1.3.0 with provider `deepinfra/fp8`. Each run took about 55 minutes and used about 2,100 mutant trials. No baseline was flagged as noisy.
 

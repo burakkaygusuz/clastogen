@@ -54,7 +54,8 @@ def test_killed_mutants_split_into_caught_and_false_kills(pytester: pytest.Pytes
     )
     check.equal(behavior["exposure_percent"], 100.0)
     check.is_in("Behavior-changing mutants killed: 1 of 1 (100.0%)", stdout)
-    check.is_in("behavior changed", stdout)
+    # Only the kill that no behavior change explains needs a review.
+    check.equal(stdout.count("✓ KILLED"), 1)
     check.is_in("no behavior change found", stdout)
 
 

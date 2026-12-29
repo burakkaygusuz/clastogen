@@ -45,9 +45,8 @@ MIN_BASELINE_P0 = (math.ceil(MIN_BASELINE_RATE * BASELINE_RUNS) + 1) / (BASELINE
 NOISY_BASELINE_RATE = 0.90
 CANARY_RUNS = 3
 BUDGET_EXHAUSTED = "max-calls budget exhausted"
-
-
 CUSTOM_OPERATOR = "custom"
+DELETED = "[DELETED]"  # the mutated_snippet of a built-in deletion; mutant IDs hash it
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -120,6 +119,12 @@ class MutantExecution:
     fixed_n: int | None = None
     rules: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        if (self.status == MutantStatus.ERROR) != (self.error_kind is not None):
+            raise ValueError(
+                f"error_kind must be set exactly for {MutantStatus.ERROR!r}, got {self.status}, {self.error_kind}"
+            )
+
 
 @dataclass(frozen=True, kw_only=True)
 class BaselineRecord:
@@ -133,6 +138,12 @@ class BaselineRecord:
     state: BaselineState
     error: str | None = None
     error_kind: ErrorKind | None = None
+
+    def __post_init__(self) -> None:
+        if (self.state == BaselineState.ERRORED) != (self.error_kind is not None):
+            raise ValueError(
+                f"error_kind must be set exactly for {BaselineState.ERRORED!r}, got {self.state}, {self.error_kind}"
+            )
 
     @property
     def stable(self) -> bool:

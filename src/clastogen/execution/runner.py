@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import assert_never
 
 from clastogen.core.config import ClastogenParams, ClastogenPluginState, RunPlan
@@ -18,6 +18,7 @@ from clastogen.core.models import (
     MutantExecution,
     MutantStatus,
 )
+from clastogen.core.records import Records
 from clastogen.execution.checks import _BASELINE_UNSTABLE, _apply_canary, measure_baseline
 from clastogen.mutation.injection import inject_prompt
 from clastogen.mutation.mutator import PromptMutator
@@ -172,55 +173,41 @@ def _partition_mutants(
     return suppressed, pending
 
 
-@dataclass(frozen=True, kw_only=True)
-class MutationRun:
-    """What run_mutation found for one marked test.
-
-    constraints are the (target, rule) pairs of the prompt whether or not a mutant was made for them; unmutated are the
-    (target, sentence) pairs that rule discovery skipped.
-    """
-
-    baselines: list[BaselineRecord]
-    executions: list[MutantExecution]
-    constraints: list[tuple[str, str]]
-    unmutated: list[tuple[str, str]]
-
-
 def run_mutation(
     test_id: str, trial: Callable[[], bool], params: ClastogenParams, prompt_text: str, state: ClastogenPluginState
-) -> MutationRun:
+) -> Records:
     """Mutates the target prompt and runs the SPRT on every mutant not yet killed or suppressed.
 
     Records newly killed mutants in state so later tests skip them.
     """
-    params = replace(params, alpha=params.alpha / state.tests.get(params.target, 1))
-    mutator = PromptMutator(params.target, state.custom_mutants)
-    constraints = [(params.target, rule) for rule in mutator.extract_candidate_rules(prompt_text)]
-    unmutated = [(params.target, s) for s in mutator.extract_unmatched_sentences(prompt_text)]
+    target = params.target
+    tests = state.records.tests.get(target, 1)
+    params = replace(params, alpha=params.alpha / tests)
+    mutator = PromptMutator(target, state.custom_mutants)
     mutants = mutator.generate_mutants(prompt_text, max_mutants=params.max_mutants)
     suppressed, pending = _partition_mutants(test_id, mutants, state)
+    records = Records(
+        executions=suppressed,
+        constraints=[(target, rule) for rule in mutator.extract_candidate_rules(prompt_text)],
+        unmutated=[(target, sentence) for sentence in mutator.extract_unmatched_sentences(prompt_text)],
+        tests={target: tests},
+        targets=[target],
+    )
     if not pending:
-        return MutationRun(baselines=[], executions=suppressed, constraints=constraints, unmutated=unmutated)
+        return records
 
     mutant_and_canary_calls = params.max_steps + CANARY_RUNS
     if not state.budget.fits(_baseline_calls(params) + mutant_and_canary_calls):
-        return MutationRun(
-            baselines=[],
-            executions=suppressed + _unmeasured(test_id, pending),
-            constraints=constraints,
-            unmutated=unmutated,
-        )
+        records.executions.extend(_unmeasured(test_id, pending))
+        return records
 
     trial = state.budget.wrap(trial)
-    baselines: list[BaselineRecord] = []
     if params.p0 is None:
         baseline, config = measure_baseline(test_id, trial, params)
-        baselines.append(baseline)
+        records.baselines.append(baseline)
         if config is None:
-            rejected = _baseline_rejected(test_id, pending, baseline)
-            return MutationRun(
-                baselines=baselines, executions=suppressed + rejected, constraints=constraints, unmutated=unmutated
-            )
+            records.executions.extend(_baseline_rejected(test_id, pending, baseline))
+            return records
     else:
         config = SPRTConfig.from_absolute_drop(
             p0=params.p0, delta=params.delta, alpha=params.alpha, beta=params.beta, max_steps=params.max_steps
@@ -232,8 +219,7 @@ def run_mutation(
             evaluated.extend(_unmeasured(test_id, pending[i:]))
             break
         evaluated.append(_evaluate_mutant(test_id, trial, mutant, sprt))
-    final_evaluated = _apply_canary(trial, params, evaluated, state.budget)
-    state.killed_mutants.update(e.mutant_id for e in final_evaluated if e.status == MutantStatus.KILLED)
-    return MutationRun(
-        baselines=baselines, executions=suppressed + final_evaluated, constraints=constraints, unmutated=unmutated
-    )
+    evaluated = _apply_canary(trial, target, evaluated)
+    records.executions.extend(evaluated)
+    state.killed_mutants.update(e.mutant_id for e in evaluated if e.status == MutantStatus.KILLED)
+    return records

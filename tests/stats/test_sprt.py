@@ -2,6 +2,7 @@ import math
 import subprocess
 import sys
 from dataclasses import replace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -68,9 +69,10 @@ def test_sprt_config_validation() -> None:
     for p0, delta in ((1.0, 0.25), (0.5, 0.6)):
         with pytest.raises(ValueError, match="0 < p1 < p0 < 1"):
             SPRTConfig.from_absolute_drop(p0=p0, delta=delta)
-    for bad_alpha in (0.0, 1.0, True, "0.05"):
+    bad_alphas: list[Any] = [0.0, 1.0, True, "0.05"]
+    for bad_alpha in bad_alphas:
         with pytest.raises(ValueError, match="alpha must be a number"):
-            SPRTConfig(alpha=bad_alpha)  # ty: ignore[invalid-argument-type]
+            SPRTConfig(alpha=bad_alpha)
     with pytest.raises(ValueError, match="alpha \\+ beta must be < 1"):
         SPRTConfig(alpha=0.6, beta=0.4)
     for bad_steps in (0, -1, True):
@@ -169,4 +171,4 @@ def test_underpowered_probes_and_comparisons_reject_before_sampling(n: int) -> N
 
 def test_importing_the_stats_does_not_load_pytest() -> None:
     code = "import sys, clastogen.stats.sprt; assert 'pytest' not in sys.modules"
-    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603
+    subprocess.run([sys.executable, "-c", code], check=True)

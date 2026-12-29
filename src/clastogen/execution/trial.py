@@ -6,6 +6,7 @@ relies on the same private API; nor a public way to evaluate xfail marks.
 """
 
 import sys
+from typing import Any
 
 import pytest
 from _pytest.logging import caplog_handler_key
@@ -37,8 +38,9 @@ def _reset_function_fixtures(item: pytest.Item) -> None:
 
     if function_defs:
         item.stash.setdefault(tmppath_result_key, {})
+    request: Any = req  # finish is annotated for a SubRequest only
     for _, fixturedef in reversed(function_defs):
-        fixturedef.finish(request=req)  # ty: ignore[invalid-argument-type]
+        fixturedef.finish(request=request)
 
     for name, _ in function_defs:
         del fixture_defs[name]

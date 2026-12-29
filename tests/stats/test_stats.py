@@ -2,7 +2,7 @@ import itertools
 import math
 from collections.abc import Callable
 from statistics import NormalDist
-from typing import cast
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -97,7 +97,7 @@ def test_pass_rate_evaluation_and_assertion() -> None:
 
 
 def test_pass_rate_rejects_invalid_arguments() -> None:
-    cases = [
+    cases: list[tuple[dict[str, Any], str]] = [
         ({"min_rate": 1.1}, "min_rate"),
         ({"tolerance": 0.0}, "tolerance"),
         ({"confidence": 1.0}, "confidence"),
@@ -105,7 +105,7 @@ def test_pass_rate_rejects_invalid_arguments() -> None:
     ]
     for kwargs, match in cases:
         with pytest.raises(ValueError, match=match):
-            evaluate_pass_rate(lambda: True, **kwargs)  # ty: ignore[invalid-argument-type]
+            evaluate_pass_rate(lambda: True, **kwargs)
 
 
 def test_regression_evaluation_and_assertion() -> None:
@@ -116,6 +116,8 @@ def test_regression_evaluation_and_assertion() -> None:
         paired=True,
     )
     assert paired_ok.test_name == "mcnemar"
+    dropped = evaluate_regression(lambda: True, lambda: False, sample_count=10)
+    assert (dropped.regressed, dropped.baseline_rate, dropped.candidate_rate) == (True, 1.0, 0.0)
     assert paired_ok.p_value == pytest.approx(0.75)
     assert not paired_ok.regressed
 
@@ -159,18 +161,18 @@ def test_regression_evaluation_and_assertion() -> None:
 
 
 def test_regression_rejects_invalid_and_underpowered_arguments() -> None:
-    eval_cases = [
+    eval_cases: list[tuple[dict[str, Any], str]] = [
         ({"sample_count": 4}, "sample_count"),
         ({"confidence": 0.5}, "confidence"),
         ({"confidence": 1.0}, "confidence"),
     ]
     for kwargs, match in eval_cases:
         with pytest.raises(ValueError, match=match):
-            evaluate_regression(lambda: True, lambda: True, **kwargs)  # ty: ignore[invalid-argument-type]
+            evaluate_regression(lambda: True, lambda: True, **kwargs)
 
-    for kwargs, match in (({"sample_count": 4}, "sample_count"), ({"confidence": 0.5}, "confidence")):
+    for sample_count, confidence, match in ((4, 0.95, "sample_count"), (10, 0.5, "confidence")):
         with pytest.raises(ValueError, match=match):
-            compare_pass_counts(3, 3, **{"sample_count": 10, **kwargs})  # ty: ignore[invalid-argument-type]
+            compare_pass_counts(3, 3, sample_count, confidence)
 
     for baseline, candidate in ((12, 0), (5, 11), (-1, 3), (3, -1)):
         with pytest.raises(ValueError, match="must be between 0 and sample_count"):
@@ -183,12 +185,14 @@ def test_regression_rejects_invalid_and_underpowered_arguments() -> None:
     assert compare_pass_counts(5, 0, 5, confidence=0.99).regressed
     assert evaluate_regression(lambda: True, lambda: False, 0.99, sample_count=7, paired=True).regressed
 
-    def bad() -> bool:
-        return cast("bool", cast("object", 1))
+    def one() -> int:
+        return 1
+
+    not_bool: Any = one
 
     for paired in (False, True):
         with pytest.raises(TypeError, match="bool"):
-            evaluate_regression(bad, lambda: True, sample_count=5, paired=paired)
+            evaluate_regression(not_bool, lambda: True, sample_count=5, paired=paired)
 
 
 @given(

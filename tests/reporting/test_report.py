@@ -4,7 +4,15 @@ import json
 
 import pytest
 
-from clastogen.core.models import BaselineRecord, BaselineState, MutantExecution, MutantStatus, OracleRecord, ProbeGap
+from clastogen.core.models import (
+    BaselineRecord,
+    BaselineState,
+    ErrorKind,
+    MutantExecution,
+    MutantStatus,
+    OracleRecord,
+    ProbeGap,
+)
 from clastogen.reporting.html import render_html
 from clastogen.reporting.render import render_json, render_markdown
 from clastogen.reporting.scoring import summarize
@@ -20,6 +28,7 @@ def _execution(test_id: str, mutant_id: str, status: MutantStatus, operator: str
         original_snippet="rule",
         mutated_snippet="RULE",
         status=status,
+        error_kind=ErrorKind.TEST_BODY if status == MutantStatus.ERROR else None,
         sample_count=2,
         llr=1.0,
         rules=("rule",),
@@ -97,7 +106,7 @@ def test_reports_show_operator_rates_constraints_behavior_and_warnings() -> None
     for out in (html, md):
         assert "By operator: op 1/2 (50%)" in out
         assert "Constraint Coverage: 1 of 2 constraints killed (50.0%)" in out
-        assert "1 mutant(s) had errors in other tests." in out
+        assert "test_b gave no verdict on 1 mutant(s): None" in out
     assert "<li><code>never &lt;b&gt;shared&lt;/b&gt;</code> untested: no measured mutant</li>" in html
     assert "| ` never <b>shared</b> ` | ` untested: no measured mutant ` |" in md
     assert "Probe test_&lt;p&gt; did not measure 2 mutant(s): test skipped" in html
@@ -114,7 +123,6 @@ def test_reports_handle_empty_and_all_baseline_states() -> None:
     assert "| Status | Mutant |" not in empty_md
     empty_html = render_html(summarize([]), [], [])
     for expected in (
-        "No measured mutants.",
         "No mutant was evaluated by a test.",
         "No mutants were evaluated.",
         "No baselines were recorded.",
@@ -142,6 +150,7 @@ def test_reports_handle_empty_and_all_baseline_states() -> None:
             p0=0.333,
             state=BaselineState.ERRORED,
             error="boom",
+            error_kind=ErrorKind.FIXTURE_RESET,
         ),
     ]
     html = render_html(summarize([]), [], baselines)
@@ -163,6 +172,12 @@ def test_killed_mutant_shows_its_killer_not_the_tests_it_survived() -> None:
     table = html[html.index("<h2>Mutants</h2>") : html.index("</table>", html.index("<h2>Mutants</h2>"))]
     assert "test_killer" in table
     assert "test_bystander" not in table
+    unseen = render_html(
+        summarize([*executions, other := _execution("t.py::test_killer", "x", MutantStatus.KILLED)]),
+        [*executions, other],
+        [],
+    )
+    assert unseen.count('title="not evaluated"') == 1
     assert "` test_killer `" in md
     assert "test_bystander" not in md
 
@@ -208,6 +223,7 @@ def test_markdown_and_html_render_per_rule_evidence_and_unmutated() -> None:
 def test_json_snapshot_of_per_rule_evidence_and_behavior() -> None:
     data = json.loads(render_json(_RULE_SUMMARY, _RULE_EXECUTIONS, []))
     assert "behavior" not in data
+    assert data["by_operator"] == {"op": {"killed": 1, "measured": 2, "kill_rate": 50.0}}
     assert data["constraint_coverage"] == {
         "total": 3,
         "killed": 1,
