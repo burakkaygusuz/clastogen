@@ -24,6 +24,7 @@ _BASELINE_BADGES = {
     BaselineState.ERRORED: ("ERROR", "var(--error)"),
 }
 
+_CSP = "default-src 'none'; style-src 'unsafe-inline'"
 _CSS = files("clastogen").joinpath("reporting/report.css").read_text(encoding="utf-8")
 
 
@@ -177,6 +178,7 @@ def render_html(
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<meta http-equiv="Content-Security-Policy" content="{_CSP}">'
         f"<title>Clastogen Report</title><style>{_CSS}</style></head><body><main>"
         "<h1>Clastogen Mutation Testing Report</h1>"
         '<p class="sub">Score = killed / (killed + survived + inconclusive).</p>'
