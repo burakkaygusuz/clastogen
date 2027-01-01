@@ -123,6 +123,7 @@ def test_reports_handle_empty_and_all_baseline_states() -> None:
     assert "| Status | Mutant |" not in empty_md
     empty_html = render_html(summarize([]), [], [])
     for expected in (
+        "default-src 'none'; style-src 'unsafe-inline'",
         "No mutant was evaluated by a test.",
         "No mutants were evaluated.",
         "No baselines were recorded.",

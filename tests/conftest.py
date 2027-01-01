@@ -9,7 +9,7 @@ pytest_plugins = ["pytester"]
 
 Report = pytest.TestReport | pytest.CollectReport
 
-# The same examples on every run, as in CI, so a failure comes from the change at hand. The weekly canary explores new ones.
+# The same examples on every run, as in CI, so a failure comes from the change at hand.
 settings.load_profile("ci")
 
 
